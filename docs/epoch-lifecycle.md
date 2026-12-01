@@ -89,14 +89,14 @@ before debugging an unexpected revert on any settlement call. Deeper
 contract context: `cartesi-rollups/contracts/AGENTS.md`.
 
 Foreclosure never gates the node's dispute moves, cleanup or bond recovery.
-The node reads foreclosure at the Hero's head before it plans a sentry claim,
-and on every tick once the dispute has a result, and plans no claim, staging
-or acceptance while it is set. A reorg can restore settlement. When recovery
-is complete and foreclosure is also finalized, the node exits 30. A restart
-resumes defense and recovery, or exits on its first tick once nothing remains
-owed. Foreclosure is not settlement, so the epoch completion cursor does not
-advance. A foreclosure racing read and inclusion can still cost one
-transaction's gas.
+The node reads foreclosure at the Hero's head on every tick of a dispute and
+plans no claim, staging or acceptance while it is set. A reorg can restore
+settlement. When recovery is complete and foreclosure is also finalized, the
+node exits 30: complete recovery already means the dispute tree finished at a
+finalized head. A restart resumes defense and recovery, or exits on its first
+tick once nothing remains owed. Foreclosure is not settlement, so the epoch
+completion cursor does not advance. A foreclosure racing read and inclusion
+can still cost one transaction's gas.
 
 Between epochs the node may join the next root and wait out its allowance
 before it exits: an open commitment can still be paired by a late joiner.
