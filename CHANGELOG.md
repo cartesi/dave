@@ -51,8 +51,9 @@ below. Data directories from v3.0.0-beta.1 stay valid.
   again on the next tick; the 15M gas limit it used to be sent with is gone.
   A join the signer cannot fund now pages after 5 minutes instead of on its
   first tick.
-- A read-only template image fails the first start with exit 1 and names
-  `--template-path`, instead of exit 30.
+- A read-only template image is caught by the seed's own open of its copy
+  instead of a scan of write bits: it still fails the first start with exit
+  30 and names `--template-path`, as does any other failure of that open.
 - A snapshot directory that has vanished is reported and pages after 5
   minutes, instead of a panic (exit 101) for the runner or a re-crossing
   for a dispute; rebuild the data directory. The node no longer re-proves

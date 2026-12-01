@@ -287,12 +287,15 @@ impl Storage {
         // The open maps the clone for writing, and the clone keeps the
         // image's file modes, so a read-only image fails here, before
         // anything is published or pinned, rather than every batch after.
-        let mut machine = working.open(&rebuilding_hash_tree()).with_context(|| {
-            format!(
-                "--template-path `{}`: cannot open its seeded copy for writing; the image's \
-                 files must be owner-writable (`chmod -R u+w`)",
-                image.path().display()
-            )
+        // Whatever the cause, a restart would clone and rebuild again and
+        // fail the same way, so any failure here is the operator's.
+        let mut machine = working.open(&rebuilding_hash_tree()).map_err(|e| {
+            anyhow::Error::new(Fatal::terminal(format!(
+                "--template-path `{}`: cannot open its seeded copy for writing ({:#}); likely \
+                 cause: image files that are not owner-writable (`chmod -R u+w`)",
+                image.path().display(),
+                anyhow::Error::from(e),
+            )))
         })?;
         machine.root_hash().map_err(anyhow::Error::from)?;
         let working = machine
@@ -622,7 +625,8 @@ mod tests {
 
     /// A read-only image seeds a clone that keeps its modes. The seed opens
     /// that clone for writing before publishing it or writing a pin, so the
-    /// first start fails loudly instead of every advance batch after it. A
+    /// first start fails terminally (exit 30) instead of every advance batch
+    /// after it, or a restart loop that clones the image each time. A
     /// privileged process does open the files, and meets the emulator's own
     /// check.
     #[test]
@@ -641,7 +645,9 @@ mod tests {
         let state_dir = dir.path().join("state");
         let error = initialize_at(&state_dir, &template, 0, Address::ZERO, 1).unwrap_err();
         // Through anyhow, as startup reports it, so the chain prints.
-        let message = format!("{:#}", anyhow::Error::from(error));
+        let error = anyhow::Error::from(error);
+        assert_eq!(crate::fatal::exit_code(&error), 30);
+        let message = format!("{error:#}");
         assert!(
             message.contains("--template-path")
                 && (message.contains("Permission denied")
