@@ -69,8 +69,10 @@ below. Data directories from v3.0.0-beta.1 stay valid.
   later than before.
 - A sentry's claim is sent while the epoch is unaccepted, also past the
   claim staging period, so its dissent stays on chain ahead of acceptance.
-- Foreclosure is read once per dispute tick, ahead of the consensus step:
-  one more provider view per tick.
+- Foreclosure is read at one site: on a dispute tick with a consensus step
+  due, after that step's own views, where it vetoes the step. It was read on
+  every tick once the dispute had a result, and a failed read there failed
+  the whole tick, its refunds included.
 - A second write of a boundary or settlement row (local damage) is an
   ordinary error, retried and paged after 5 minutes, instead of being
   absorbed when equal or panicking when not.
