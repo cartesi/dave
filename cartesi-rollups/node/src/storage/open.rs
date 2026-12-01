@@ -13,10 +13,7 @@ use crate::engine::{EngineConfig, config as sling_config};
 use crate::fatal::Fatal;
 use anyhow::{Context, ensure};
 use cartesi_machine::{
-    config::{
-        machine::{HashFunctionType, MachineConfig},
-        runtime::RuntimeConfig,
-    },
+    config::{machine::HashFunctionType, runtime::RuntimeConfig},
     machine::Machine,
     stored::Durable,
     types::Hash,
@@ -24,7 +21,6 @@ use cartesi_machine::{
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -104,12 +100,6 @@ impl Template {
     /// template would be silently wrong. A template is a big-cycle boundary,
     /// so its uarch state's node must hash to the linked emulator's pristine
     /// uarch hash.
-    ///
-    /// It also refuses an image whose files a shared open maps for writing
-    /// lack the owner write bit: seeding clones the image keeping each
-    /// file's mode (hard-linking one without write bits), so the seed,
-    /// which opens its clone to rebuild the hash tree, and every advance
-    /// batch after it would fail on the emulator's own error.
     pub fn inspect(path: &Path) -> anyhow::Result<Self> {
         ensure!(
             path.is_dir(),
@@ -133,23 +123,6 @@ impl Template {
                 path.display()
             ))
         );
-        for file in shared_writable_files(&config) {
-            let mode = fs::metadata(file)
-                .with_context(|| format!("reading `{}`", file.display()))?
-                .permissions()
-                .mode();
-            ensure!(
-                mode & 0o200 != 0,
-                Fatal::terminal(format!(
-                    "template `{}`: `{}` lacks the owner write bit, but every advance batch \
-                     maps it shared for writing, and seeding keeps file modes; make the \
-                     template's files writable (e.g. `chmod -R u+w {}`); refusing it",
-                    path.display(),
-                    file.display(),
-                    path.display(),
-                ))
-            );
-        }
         let uarch_hash = machine.node_hash(UARCH_STATE_START, UARCH_STATE_LOG2_SIZE)?;
         let linked_hash = Machine::uarch_pristine_hash();
         ensure!(
@@ -195,39 +168,6 @@ fn rebuilding_hash_tree() -> RuntimeConfig {
         clear_hash_tree: true,
         ..RuntimeConfig::quiet_console()
     }
-}
-
-/// The files of a stored machine that a shared open (every runner
-/// batch) maps for writing: each range's data and dirty-tree files
-/// and the hash tree's, except the data of ranges the host maps read-only
-/// (the PMAs and read-only drives), which the emulator itself stores
-/// read-only. The ranges are those the emulator's `machine::clone_stored`
-/// clones.
-fn shared_writable_files(config: &MachineConfig) -> Vec<&Path> {
-    let fixed = [
-        (&config.processor.backing_store, false),
-        (&config.pmas.backing_store, true),
-        (&config.dtb.backing_store, false),
-        (&config.ram.backing_store, false),
-        (&config.cmio.rx_buffer.backing_store, false),
-        (&config.cmio.tx_buffer.backing_store, false),
-        (&config.uarch.processor.backing_store, false),
-        (&config.uarch.ram.backing_store, false),
-    ];
-    let drives = (config.flash_drive.iter())
-        .chain(&config.nvram)
-        .map(|drive| (&drive.backing_store, drive.read_only));
-    let mut files = vec![
-        config.hash_tree.sht_filename.as_path(),
-        config.hash_tree.phtc_filename.as_path(),
-    ];
-    for (store, host_read_only) in fixed.into_iter().chain(drives) {
-        if !host_read_only {
-            files.push(&store.data_filename);
-        }
-        files.extend([store.dht_filename.as_path(), store.dpt_filename.as_path()]);
-    }
-    files
 }
 
 /// What a new state directory starts from: the image of `epoch`'s start
@@ -344,9 +284,16 @@ impl Storage {
         // The clone inherits the stored hash tree inspection did not
         // trust. Rebuilt in place, later updates build on hashes of the
         // contents, and the publisher checks its root against the image's.
-        let mut machine = working
-            .open(&rebuilding_hash_tree())
-            .map_err(anyhow::Error::from)?;
+        // The open maps the clone for writing, and the clone keeps the
+        // image's file modes, so a read-only image fails here, before
+        // anything is published or pinned, rather than every batch after.
+        let mut machine = working.open(&rebuilding_hash_tree()).with_context(|| {
+            format!(
+                "--template-path `{}`: cannot open its seeded copy for writing; the image's \
+                 files must be owner-writable (`chmod -R u+w`)",
+                image.path().display()
+            )
+        })?;
         machine.root_hash().map_err(anyhow::Error::from)?;
         let working = machine
             .close()
@@ -673,14 +620,17 @@ mod tests {
         assert_ne!(*Template::inspect(&template).unwrap().hash(), original);
     }
 
-    /// A read-only template clones into the store (hard-linking its files)
-    /// and then cannot be opened shared, so inspection refuses it first.
+    /// A read-only image seeds a clone that keeps its modes. The seed opens
+    /// that clone for writing before publishing it or writing a pin, so the
+    /// first start fails loudly instead of every advance batch after it. A
+    /// privileged process does open the files, and meets the emulator's own
+    /// check.
     #[test]
-    fn template_inspection_refuses_files_the_runner_must_write() {
+    fn a_read_only_image_fails_the_seed_and_pins_nothing() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let template = dir.path().join("template");
         store_template(&template, |_| {});
-        let hash = *Template::inspect(&template).unwrap().hash();
         // chmod a-w on the files; the directory stays traversable.
         for entry in fs::read_dir(&template).unwrap() {
             let path = entry.unwrap().path();
@@ -688,61 +638,20 @@ mod tests {
             fs::set_permissions(&path, fs::Permissions::from_mode(mode & !0o222)).unwrap();
         }
 
-        let error = Template::inspect(&template).expect_err("a read-only template must be refused");
-        assert!(
-            format!("{error:#}").contains("lacks the owner write bit"),
-            "unexpected error: {error:#}"
-        );
-        assert_eq!(crate::fatal::exit_code(&error), 30);
-
-        // What the refusal prevents: past inspection, the seed cannot open
-        // its clone, and fails on the emulator's error instead. A privileged
-        // process does open the file, and meets the emulator's own check.
-        let image = Template {
-            path: template,
-            hash,
-            awaits_input: true,
-        };
-        let seed = Seed {
-            image,
-            epoch: 0,
-            watermark: 0,
-        };
         let state_dir = dir.path().join("state");
-        let error = Storage::initialize(&state_dir, Some(&seed), &config(Address::ZERO, 1, hash))
-            .unwrap_err();
-        let message = format!("{error:#}");
+        let error = initialize_at(&state_dir, &template, 0, Address::ZERO, 1).unwrap_err();
+        // Through anyhow, as startup reports it, so the chain prints.
+        let message = format!("{:#}", anyhow::Error::from(error));
         assert!(
-            message.contains("Permission denied")
-                || message.contains("is read-only and cannot be shared for writing"),
+            message.contains("--template-path")
+                && (message.contains("Permission denied")
+                    || message.contains("is read-only and cannot be shared for writing")),
             "unexpected error: {message}"
         );
-    }
-
-    /// Only files the runner writes need the bit: a read-only drive (and the
-    /// PMAs, which every stored image keeps read-only) passes.
-    #[test]
-    fn template_inspection_accepts_a_read_only_drive() {
-        let dir = tempfile::tempdir().unwrap();
-        let template = dir.path().join("template");
-        let mut config = Machine::default_config().unwrap();
-        config.ram.length = 4096;
-        config.flash_drive = vec![cartesi_machine::config::machine::MemoryRangeConfig {
-            start: 1 << 55,
-            length: 4096,
-            read_only: true,
-            ..Default::default()
-        }];
-        Machine::create(&config, &RuntimeConfig::default())
-            .unwrap()
-            .store(&template)
-            .unwrap();
-        let drive = template.join(format!("{:016x}-1000.bin", 1u64 << 55));
-        assert_eq!(
-            fs::metadata(&drive).unwrap().permissions().mode() & 0o222,
-            0
-        );
-        Template::inspect(&template).unwrap();
+        assert!(!Storage::is_seeded(&state_dir).unwrap());
+        let hash = Template::inspect(&template).unwrap().hash;
+        let published = snapshots_path(&state_dir).join(format!("0x{}", hex::encode(hash)));
+        assert!(!published.exists(), "a failed seed must publish nothing");
     }
 
     #[test]

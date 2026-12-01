@@ -38,11 +38,10 @@ library's pristine uarch hash (computation-hash.md says how it is read). It
 then probes the data directory, creating nothing. Unless the probe finds it
 seeded, it inspects the `--template-path` image (one private load: its root
 hash; its hash function, which must be Keccak-256; its uarch state's hash,
-which must be that pristine uarch hash; the owner write bit on every file a
-runner batch maps for writing, since seeding clones the image keeping file
-modes; and whether it is paused at a manual accepted yield), and the root hash
-alone decides which epoch the image starts. The consensus's initial hash makes
-it the template, starting epoch 0 with no further read. Otherwise it must be
+which must be that pristine uarch hash; and whether it is paused at a
+manual accepted yield), and the root hash alone decides which epoch the image
+starts. The consensus's initial hash makes it the template, starting epoch 0
+with no further read. Otherwise it must be
 the state the current sealed epoch k starts from,
 `getLastFinalizedMachineMerkleRoot(app)` beside `getCurrentSealedEpoch()`,
 both read by number at a finalized head sampled just before, and it starts
@@ -76,7 +75,10 @@ can no longer load does not stop it. A mismatch names the flag to fix
 or an old one (the initial hash), or asks for a rebuild (consensus, emulator,
 table). A new directory is seeded in one transaction: the initial watermark,
 the seed epoch's start boundary, the completion cursor at that epoch and the
-pins. So a deployment or flag these checks reject cannot create or alter local
+pins. Before it the seed opens its clone of the image for writing, to rebuild
+the hash tree, and the clone keeps the image's file modes: an image whose
+files are not owner-writable fails there (exit 1), with nothing published or
+pinned. So a deployment or flag these checks reject cannot create or alter local
 state. The runner samples each window at the pinned root stride. Other
 operator mistakes (an unknown chain id, an unreadable or invalid key, an
 endpoint on another chain, an address that is not a Dave application) are
