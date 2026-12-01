@@ -465,8 +465,7 @@ impl TransactionLane {
                             label,
                             nonce,
                             tx_hash: B256::ZERO,
-                            verdict: SendVerdict::Reverts,
-                            revert: Some(reason),
+                            verdict: SendVerdict::NotSent(reason),
                         });
                         continue;
                     }
@@ -506,7 +505,6 @@ impl TransactionLane {
                 nonce,
                 tx_hash,
                 verdict,
-                revert: None,
             });
             nonce += 1;
         }
@@ -653,8 +651,6 @@ pub struct SendReport {
     pub nonce: u64,
     pub tx_hash: B256,
     pub verdict: SendVerdict,
-    /// Why a call whose estimate at latest fails was not sent.
-    pub revert: Option<String>,
 }
 
 /// The pool's verdict on one send. Everything but `Unanswered` and
@@ -663,7 +659,7 @@ pub struct SendReport {
 /// max-tip retry (includable at the current base fee on a public pool; see
 /// [`replacement_fees`] behind a relay), or a plan built on an observation
 /// inclusion already advanced past.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendVerdict {
     Submitted,
     AlreadyKnown,
@@ -673,9 +669,10 @@ pub enum SendVerdict {
     /// relay holds.
     Outbid,
     Stale,
-    /// Not sent: its estimate at latest fails, by a revert or otherwise.
-    /// The report has a zero hash, and its nonce went to the next request.
-    Reverts,
+    /// Not sent: its estimate at latest fails, by a revert or otherwise, for
+    /// the reason given. The report has a zero hash, and its nonce went to
+    /// the next request.
+    NotSent(String),
     /// No JSON-RPC verdict: a timeout, a refused connection, an HTTP error
     /// without a JSON-RPC body, or a rate limit that outlasted the resends.
     /// The endpoint may hold the transaction; the next tick sends it again.
@@ -1283,7 +1280,11 @@ mod tests {
                 .await?;
             let (_, max_tip) = lane.sign(payment(0x11), 7, replacement_fees(quote)).await?;
             assert_eq!(
-                (report[0].nonce, report[0].verdict, report[0].tx_hash),
+                (
+                    report[0].nonce,
+                    report[0].verdict.clone(),
+                    report[0].tx_hash
+                ),
                 (7, verdict, max_tip),
                 "{first} then {retry:?}"
             );
@@ -1465,7 +1466,7 @@ mod tests {
     fn verdicts(reports: &[SendReport]) -> Vec<(u64, SendVerdict)> {
         reports
             .iter()
-            .map(|report| (report.nonce, report.verdict))
+            .map(|report| (report.nonce, report.verdict.clone()))
             .collect()
     }
 
@@ -1650,9 +1651,14 @@ mod tests {
                 ("pays".to_string(), unpinned(Address::repeat_byte(0x11))),
             ])
             .await?;
+        assert!(
+            matches!(&reports[0].verdict, SendVerdict::NotSent(reason) if !reason.is_empty()),
+            "{:?}",
+            reports[0].verdict
+        );
         assert_eq!(
             verdicts(&reports),
-            vec![(0, SendVerdict::Reverts), (0, SendVerdict::Submitted)]
+            vec![(0, reports[0].verdict.clone()), (0, SendVerdict::Submitted)]
         );
         assert_eq!(nonces(&provider, signer).await?, (0, 1));
         let sent = provider

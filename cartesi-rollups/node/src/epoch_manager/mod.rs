@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crate::chain::{Chain, ChainHead};
 use crate::escalation::{PAGE_AFTER, Persistence};
 use crate::fatal::Fatal;
-use crate::provider::{LaneRequest, SendReport, TransactionLane};
+use crate::provider::{LaneRequest, SendReport, SendVerdict, TransactionLane};
 use crate::storage::{
     Epoch, LeafProof as StoredLeafProof, MachineValidityProof as StoredMachineValidityProof,
     Settlement, Storage,
@@ -153,13 +153,15 @@ impl EpochManager {
             (self.planned, overdue) = track_planned(&self.planned, calls, &reports, Instant::now());
             for ((label, to, _), report, lasted) in overdue {
                 let to = to.and_then(|kind| kind.to().copied()).unwrap_or_default();
-                let why = match &report.revert {
-                    Some(reason) => format!("its estimate at latest fails: {reason}"),
+                let why = match &report.verdict {
+                    SendVerdict::NotSent(reason) => {
+                        format!("its estimate at latest fails: {reason}")
+                    }
                     // The newest send at the stuck nonce; a relay holds an
                     // earlier one there (docs/runbooks/submit-relay.md).
-                    None => format!(
-                        "last verdict {:?} for transaction {} at nonce {}",
-                        report.verdict, report.tx_hash, report.nonce
+                    verdict => format!(
+                        "last verdict {verdict:?} for transaction {} at nonce {}",
+                        report.tx_hash, report.nonce
                     ),
                 };
                 error!(
@@ -772,9 +774,11 @@ mod tests {
             nonce: 0,
             tx_hash: B256::ZERO,
             verdict,
-            revert: None,
         };
-        let reports = [report(SendVerdict::Submitted), report(SendVerdict::Reverts)];
+        let reports = [
+            report(SendVerdict::Submitted),
+            report(SendVerdict::NotSent(String::new())),
+        ];
         let start = Instant::now();
         let tick = |previous: &[(CallKey, Instant)], calls: Vec<CallKey>, at: Duration| {
             let count = calls.len();

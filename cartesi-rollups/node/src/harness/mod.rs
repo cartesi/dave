@@ -622,7 +622,7 @@ impl Node {
         let reverting: Vec<_> = ticked
             .reports
             .iter()
-            .filter(|report| report.verdict == SendVerdict::Reverts)
+            .filter(|report| matches!(report.verdict, SendVerdict::NotSent(_)))
             .map(|report| report.label.as_str())
             .collect();
         ensure!(
