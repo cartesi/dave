@@ -468,16 +468,17 @@ Main schema (`storage/sql/schema.sql`):
   machine sits before each stored input; the seed image is its epoch's start
 
 Every table belongs to one of four mutation classes - append-only
-log, write-once cell (equal rewrites absorbed, disagreements fatal),
-monotonic watermark, prunable derived store - and its writer keeps the
-class (in `storage/`, except the engine config's insert-only writer in
-`engine/config.rs`): the logs check their sequence and return
-typed errors; the write-once rows written while the node runs
-(settlements, boundaries, quartet nodes) compare with the stored row and
-panic on a disagreement, so nondeterminism reaches the loud exit instead
-of a retry loop; the identity rows (`node_metadata` and the engine
-config) are written once at seeding and checked at startup, which refuses
-a mismatch with exit status 30 or 40; the watermark only rises; only
+log, write-once cell, monotonic watermark, prunable derived store - and its
+writer keeps the class (in `storage/`, except the engine config's
+insert-only writer in `engine/config.rs`): the logs check their sequence and
+return typed errors; settlements and boundaries are written once by
+construction, each coordinate by the one writer that reaches it, so a second
+write is local damage and fails as a constraint error; the quartet cache,
+which the runner and the Hero both fill, compares a rewrite with its row and
+panics on a disagreement, a cross-check of two of the node's own
+computations; the identity rows (`node_metadata` and the
+engine config) are written once at seeding and checked at startup, which
+refuses a mismatch with exit status 30 or 40; the watermark only rises; only
 collection removes rows.
 `sql/discipline.rs` pins where in-place writes and deletes may appear among
 the top-level `storage/` sources.

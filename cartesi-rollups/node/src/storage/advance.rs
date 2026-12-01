@@ -471,8 +471,7 @@ impl Storage {
     ///
     /// A recorded window lies entirely left of the input frontier, so
     /// its level-0 subtree root is final: one ordinary cache row per
-    /// input, absorbed identically on crash replay like every other
-    /// row here.
+    /// input.
     pub fn commit_advances(&mut self, batch: AdvanceBatch) -> Result<()> {
         if batch.records.is_empty() {
             return Ok(());
@@ -603,8 +602,9 @@ impl Storage {
     }
 }
 
-/// Write-once cell semantics: an identical replay absorbs, a
-/// disagreeing one is nondeterminism and fails loudly.
+/// Written once, by the roll's transaction, after which the cursor has
+/// left the epoch: a second write is local damage and fails as a
+/// constraint error.
 pub(super) fn insert_settlement_in(
     tx: &Transaction,
     settlement: &Settlement,
@@ -618,13 +618,12 @@ pub(super) fn insert_settlement_in(
              htif_tohost_data_block, htif_tohost_siblings,
              tx_buffer_data_block, tx_buffer_siblings)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-            ON CONFLICT (epoch_number) DO NOTHING
             "#,
     )?;
 
     let proof = &settlement.machine_validity_proof;
 
-    let count = stmt.execute(params![
+    stmt.execute(params![
         u64_to_i64(epoch_number),
         settlement.computation_hash.data(),
         &settlement.final_state,
@@ -635,18 +634,6 @@ pub(super) fn insert_settlement_in(
         &proof.tx_buffer_proof.data_block,
         &proof.tx_buffer_proof.siblings.flatten(),
     ])?;
-
-    if count == 0 {
-        let stored = super::queries::settlement_info_in(tx, epoch_number)?
-            .expect("conflicting settlement row exists by the conflict clause");
-        // Invariant violation: panic, never a retryable Err (the
-        // runner's tick loop would replay the disagreement forever).
-        assert_eq!(
-            stored, *settlement,
-            "settlement for epoch {epoch_number} disagrees with its stored row: \
-             nondeterminism or corruption"
-        );
-    }
     Ok(())
 }
 
@@ -672,7 +659,6 @@ fn gc_old_epochs_in(tx: &Transaction, max_epoch: u64) -> Result<Vec<Hash>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::queries::{setup_settlement_storage, test_settlement};
     use super::super::sql::test_helper::{setup_storage, setup_storage_with};
     use super::*;
     use crate::engine::TournamentGeometry;
@@ -855,34 +841,6 @@ mod tests {
             rollups_machine::window_height(rollups_machine::test_run_stride()),
             2,
         );
-    }
-
-    #[test]
-    fn settlement_absorbs_identical_refuses_drift() {
-        let (_handle, mut s) = setup_settlement_storage();
-        assert!(s.settlement_info(42).unwrap().is_none());
-
-        let settlement = test_settlement();
-        s.write(|tx| insert_settlement_in(tx, &settlement, 42))
-            .unwrap();
-        assert_eq!(s.settlement_info(42).unwrap().unwrap(), settlement);
-
-        // an identical replay absorbs
-        s.write(|tx| insert_settlement_in(tx, &settlement, 42))
-            .unwrap();
-    }
-
-    #[test]
-    #[should_panic(expected = "nondeterminism or corruption")]
-    fn settlement_drift_panics() {
-        let (_handle, mut s) = setup_settlement_storage();
-        let settlement = test_settlement();
-        s.write(|tx| insert_settlement_in(tx, &settlement, 42))
-            .unwrap();
-
-        let mut drifted = settlement.clone();
-        drifted.computation_hash = [0xCC; 32].into();
-        let _ = s.write(|tx| insert_settlement_in(tx, &drifted, 42));
     }
 
     #[test]
@@ -1156,7 +1114,7 @@ mod tests {
     /// Every committed record lands its window-root quartet row:
     /// (epoch, level-0 stride, window height, shift = window), equal
     /// to an independent fold of the record's runs, atomic with the
-    /// batch. A replayed batch absorbs identically (determinism).
+    /// batch.
     #[test]
     fn commit_advances_writes_final_window_roots() {
         for geometry in [
