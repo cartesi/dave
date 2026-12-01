@@ -7,7 +7,7 @@
 //! fixtures-style.
 
 use anyhow::Result;
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,48 +24,13 @@ use cartesi_sling_node::machine_runner::DEFAULT_SNAPSHOT_GAP_INPUTS;
 use cartesi_sling_node::merkle::Digest;
 use cartesi_sling_node::storage::{Input as StorageInput, InputId, Seed, Storage, Template};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
-enum BaselineProfile {
-    Echo,
-    Stress,
-}
-
-impl BaselineProfile {
-    fn regeneration_command(self, full: bool) -> &'static str {
-        match (self, full) {
-            (Self::Echo, false) => "just measure",
-            (Self::Echo, true) => "just measure --full",
-            (Self::Stress, false) => "just measure-stress",
-            (Self::Stress, true) => "just measure-stress --full",
-        }
-    }
-
-    fn caveat(self) -> &'static str {
-        match self {
-            Self::Echo => {
-                "Caveats: the echo workload is idle-dominated (it yields almost\n\
-                 immediately), so span replays here exercise the idle-churn path.\n\
-                 Use `just measure-stress --full` for the instruction-heavy synthetic\n\
-                 sample."
-            }
-            Self::Stress => {
-                "Caveats: the stress workload is a synthetic SHA-256 burn with high\n\
-                 instruction density. Its rows are workload-specific samples, not\n\
-                 protocol worst cases or a representative application average."
-            }
-        }
-    }
-}
-
 #[derive(Parser)]
 struct Args {
-    /// Machine template image (built by `just setup-local`).
+    /// Machine template image (built by `just setup-local`): echo for the
+    /// baseline, whose runner rows rely on echo's rejection rule; stress
+    /// for --constants and --node-vs-emulator.
     #[arg(long, default_value = "test/programs/echo/machine-image")]
     machine: PathBuf,
-
-    /// Workload profile used to label baseline report provenance and caveats.
-    #[arg(long, value_enum, default_value = "echo")]
-    profile: BaselineProfile,
 
     /// Write the report here instead of stdout.
     #[arg(long)]
@@ -147,13 +112,11 @@ fn main() -> Result<()> {
     let mut report = String::new();
     // Reports record the workload path as given, not canonicalized:
     // absolute session-worktree paths rotted in committed baselines.
-    preamble(&mut report, &args.machine, args.profile, args.full)?;
+    preamble(&mut report, &args.machine, args.full)?;
     bench_level0_fold(&mut report)?;
     bench_snapshot(&mut report, &image, &scratch_root)?;
     bench_clone_loop(&mut report, &image, &scratch_root)?;
-    if args.profile == BaselineProfile::Echo {
-        bench_runner(&mut report, &image, &scratch_root)?;
-    }
+    bench_runner(&mut report, &image, &scratch_root)?;
     bench_atoms(&mut report, &image, &scratch_root)?;
     bench_quartets(&mut report, &image, &scratch_root, args.full)?;
 
@@ -172,7 +135,7 @@ fn emit(report: &str, out: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn preamble(report: &mut String, image: &Path, profile: BaselineProfile, full: bool) -> Result<()> {
+fn preamble(report: &mut String, image: &Path, full: bool) -> Result<()> {
     writeln!(report, "# Measurement baseline")?;
     writeln!(report)?;
     writeln!(
@@ -181,11 +144,21 @@ fn preamble(report: &mut String, image: &Path, profile: BaselineProfile, full: b
          regenerate on the machine that matters and commit the diff. One\n\
          sample per operation - treat entries as order-of-magnitude until\n\
          the harness grows repetitions and percentiles.",
-        profile.regeneration_command(full),
+        if full {
+            "just measure --full"
+        } else {
+            "just measure"
+        },
     )?;
     writeln!(report)?;
     writeln!(report, "Workload: `{}`.", image.display())?;
-    writeln!(report, "{}", profile.caveat())?;
+    writeln!(
+        report,
+        "Caveats: the echo workload is idle-dominated (it yields almost\n\
+         immediately), so span replays here exercise the idle-churn path.\n\
+         Instruction-heavy figures are in constants.md\n\
+         (`just measure-level-constants`, on the stress image)."
+    )?;
     writeln!(
         report,
         "Not yet measured: get_logs probe, RSS per worker, disk breakdown\n\
@@ -1639,49 +1612,5 @@ mod versus {
         let mut source = DisputeSource::on_store(Storage::new(state)?, EPOCH)?;
         let proof = source.prove_transition(position, pre, post)?;
         Ok(json!({ "proof_bytes": proof.len() }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn baseline_profile_is_selected_from_the_cli() {
-        let args = Args::try_parse_from(["measure", "--profile", "stress"]).unwrap();
-
-        assert_eq!(args.profile, BaselineProfile::Stress);
-    }
-
-    #[test]
-    fn checked_in_baseline_preambles_match_the_renderer() -> Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let fixtures = [
-            (
-                BaselineProfile::Echo,
-                false,
-                "test/programs/echo/machine-image",
-                "docs/measurements/measurements.md",
-            ),
-            (
-                BaselineProfile::Stress,
-                true,
-                "test/programs/stress/machine-image",
-                "docs/measurements/measurements-stress.md",
-            ),
-        ];
-
-        for (profile, full, image, fixture) in fixtures {
-            let mut expected = String::new();
-            preamble(&mut expected, Path::new(image), profile, full)?;
-            let actual = fs::read_to_string(root.join(fixture))?;
-
-            assert!(
-                actual.starts_with(&expected),
-                "{fixture} has stale generated preamble prose"
-            );
-        }
-
-        Ok(())
     }
 }

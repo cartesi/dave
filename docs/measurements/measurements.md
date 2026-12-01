@@ -8,8 +8,8 @@ the harness grows repetitions and percentiles.
 Workload: `test/programs/echo/machine-image`.
 Caveats: the echo workload is idle-dominated (it yields almost
 immediately), so span replays here exercise the idle-churn path.
-Use `just measure-stress --full` for the instruction-heavy synthetic
-sample.
+Instruction-heavy figures are in constants.md
+(`just measure-level-constants`, on the stress image).
 Not yet measured: get_logs probe, RSS per worker, disk breakdown
 per epoch (logged node-side at roll).
 2^44-ustep span replay skipped (run with --full).

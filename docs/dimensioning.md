@@ -656,8 +656,8 @@ measured validly:
 - Everything here is hardware-relative. A derived constant carries
   the machine it was measured on; use a reference machine or an
   explicit slack factor, and keep every derivation re-runnable
-  (`just measure-level-constants`; `just measure` / `just measure-stress`;
-  docs/measurements/constants.md; docs/measurements/measurements*.md).
+  (`just measure-level-constants`; `just measure`;
+  docs/measurements/constants.md; docs/measurements/measurements.md).
 
 The emulator reference harness starts each selected stress-ng worker, reaches a
 post-boot RX-accepted readiness marker, releases it through the CMIO API,
