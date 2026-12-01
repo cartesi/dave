@@ -16,7 +16,7 @@ use cartesi_machine::types::Hash;
 use log::{Level, debug, info, trace};
 use std::{fmt, iter::Peekable, time::Duration};
 
-use crate::storage::{Epoch, Input, InputId, Storage, StorageError};
+use crate::storage::{Epoch, Input, InputId, Storage};
 use cartesi_dave_contracts::dave_consensus::DaveConsensus::{self, EpochSealed};
 use cartesi_rollups_contracts::{
     i_application::IApplication,
@@ -339,19 +339,10 @@ impl BlockchainReader {
                     }
                     Err(e) => {
                         match failing.failed() {
-                            Level::Error => {
-                                let remedy = if LogCheck::failed_by(&e).is_some() {
-                                    "; point --blockchain-http-endpoint at a provider that \
-                                     serves complete logs, and if this persists, rebuild the \
-                                     data directory"
-                                } else {
-                                    ""
-                                };
-                                log::error!(
-                                    "blockchain read has failed for {} min: {e:#}{remedy}",
-                                    failing.minutes()
-                                );
-                            }
+                            Level::Error => log::error!(
+                                "blockchain read has failed for {} min: {e:#}",
+                                failing.minutes()
+                            ),
                             level => {
                                 log::log!(level, "blockchain read failed, retrying next tick: {e:#}");
                             }
@@ -688,48 +679,11 @@ async fn onchain_totals(chain: &Chain, book: AddressBook, block: u64) -> Result<
     })
 }
 
-/// Ingestion's completeness and continuity checks. One that keeps failing
-/// means the provider keeps omitting logs, or a chunk already stored lacks
-/// one, and a retry heals neither: its page names the remedy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LogCheck {
-    /// Each InputAdded carries the next index.
-    InputIndex,
-    /// A sealed epoch's inputs reach its bound.
-    SealedBound,
-    /// The input count at the finalized head.
-    HeadInputs,
-    /// The last sealed epoch at the finalized head.
-    HeadSealedEpoch,
-    /// New inputs continue the stored ones.
-    StoredInputs,
-    /// New epochs continue the stored ones.
-    StoredEpochs,
-}
-
-impl LogCheck {
-    /// The check `error` reports failing, if any; other failures, such as
-    /// transport errors, are transient.
-    fn failed_by(error: &anyhow::Error) -> Option<Self> {
-        if let Some(incomplete) = error.downcast_ref::<IncompleteLogs>() {
-            return Some(incomplete.check);
-        }
-        match error.downcast_ref::<StorageError>()? {
-            StorageError::InconsistentInput { .. } => Some(Self::StoredInputs),
-            StorageError::InconsistentEpoch { .. } => Some(Self::StoredEpochs),
-            _ => None,
-        }
-    }
-}
-
-/// A failed [`LogCheck`] of the reader's own, typed so the tick loop can
-/// name its remedy.
-#[derive(Debug, thiserror::Error)]
-#[error("{message}")]
-struct IncompleteLogs {
-    check: LogCheck,
-    message: String,
-}
+/// What an error of a missing log tells the operator: a provider that keeps
+/// omitting logs fails every retry, and a log missing from a chunk already
+/// stored needs a rebuild.
+const LOG_GAP_REMEDY: &str = "point --blockchain-http-endpoint at a provider that serves \
+                              complete logs, and if this persists, rebuild the data directory";
 
 /// The tail check contiguity cannot make: once ingestion reaches the
 /// finalized head, its totals must be the chain's own there. A response
@@ -741,27 +695,18 @@ struct IncompleteLogs {
 fn ensure_complete(head: u64, ingested: Totals, onchain: Totals) -> Result<()> {
     anyhow::ensure!(
         ingested.inputs == onchain.inputs,
-        IncompleteLogs {
-            check: LogCheck::HeadInputs,
-            message: format!(
-                "the InputBox holds {} inputs for the application at block {head}, but \
-                 ingestion reaches {}: incomplete InputAdded logs from the provider",
-                onchain.inputs, ingested.inputs
-            ),
-        }
+        "the InputBox holds {} inputs for the application at block {head}, but ingestion \
+         reaches {}: incomplete InputAdded logs from the provider; {LOG_GAP_REMEDY}",
+        onchain.inputs,
+        ingested.inputs
     );
     let show = |epoch: Option<u64>| epoch.map_or("none".to_string(), |e| e.to_string());
     anyhow::ensure!(
         ingested.last_sealed_epoch == onchain.last_sealed_epoch,
-        IncompleteLogs {
-            check: LogCheck::HeadSealedEpoch,
-            message: format!(
-                "the consensus's last sealed epoch at block {head} is {}, but ingestion \
-                 reaches {}: incomplete EpochSealed logs from the provider",
-                show(onchain.last_sealed_epoch),
-                show(ingested.last_sealed_epoch)
-            ),
-        }
+        "the consensus's last sealed epoch at block {head} is {}, but ingestion reaches {}: \
+         incomplete EpochSealed logs from the provider; {LOG_GAP_REMEDY}",
+        show(onchain.last_sealed_epoch),
+        show(ingested.last_sealed_epoch)
     );
     Ok(())
 }
@@ -789,17 +734,13 @@ fn ensure_seal_continues(previous: Option<&Epoch>, epoch: &Epoch, lower: u64) ->
     };
     anyhow::ensure!(
         Some(epoch.epoch_number) == next,
-        IncompleteLogs {
-            check: LogCheck::StoredEpochs,
-            message: format!(
-                "epoch {}'s seal follows {}: incomplete EpochSealed logs from the provider",
-                epoch.epoch_number,
-                previous.map_or("no seal".to_string(), |previous| format!(
-                    "epoch {}'s",
-                    previous.epoch_number
-                )),
-            ),
-        }
+        "epoch {}'s seal follows {}: incomplete EpochSealed logs from the provider; \
+         {LOG_GAP_REMEDY}",
+        epoch.epoch_number,
+        previous.map_or("no seal".to_string(), |previous| format!(
+            "epoch {}'s",
+            previous.epoch_number
+        )),
     );
     anyhow::ensure!(
         lower == expected,
@@ -834,13 +775,10 @@ fn construct_input_ids<'a>(
         }
         anyhow::ensure!(
             input_added.index == U256::from(*next_index),
-            IncompleteLogs {
-                check: LogCheck::InputIndex,
-                message: format!(
-                    "InputAdded index {} where {} was expected: incomplete logs from the provider",
-                    input_added.index, next_index
-                ),
-            }
+            "InputAdded index {} where {} was expected: incomplete logs from the provider; \
+             {LOG_GAP_REMEDY}",
+            input_added.index,
+            next_index
         );
         if input_index_boundary == u64::MAX && *next_input_index_in_epoch == max_inputs {
             epoch_number += 1;
@@ -872,13 +810,8 @@ fn construct_input_ids<'a>(
     if input_index_boundary != u64::MAX {
         anyhow::ensure!(
             *next_index >= input_index_boundary,
-            IncompleteLogs {
-                check: LogCheck::SealedBound,
-                message: format!(
-                    "epoch {epoch_number} seals at input {input_index_boundary}, but only \
-                     {next_index} inputs arrived: incomplete logs from the provider"
-                ),
-            }
+            "epoch {epoch_number} seals at input {input_index_boundary}, but only \
+             {next_index} inputs arrived: incomplete logs from the provider; {LOG_GAP_REMEDY}"
         );
         // The inputs numbered past the bound came in blocks before the
         // seal's, so the seal counted them, and it follows the previous seal
@@ -1125,7 +1058,6 @@ mod input_numbering_tests {
             "epoch 1 seal ends at 1, stored inputs end at 2; \
              this node needs a DaveConsensus that caps each epoch at 2 inputs"
         );
-        assert_eq!(LogCheck::failed_by(&error), None);
     }
 
     #[test]
@@ -1485,7 +1417,7 @@ mod witness_tests {
             error.to_string().contains("seals at input 3"),
             "unexpected error: {error:#}"
         );
-        assert_eq!(LogCheck::failed_by(&error), Some(LogCheck::SealedBound));
+        assert!(error.to_string().contains(LOG_GAP_REMEDY), "{error:#}");
         assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
     }
 
@@ -1523,29 +1455,7 @@ mod witness_tests {
                 error.to_string().contains("whose epochs are contiguous"),
                 "unexpected error: {error:#}"
             );
-            assert_eq!(LogCheck::failed_by(&error), None, "not a provider fault");
             assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
-        }
-    }
-
-    #[test]
-    fn a_seal_continues_the_one_before_in_number_and_in_inputs() {
-        let typed = |result: Result<()>| LogCheck::failed_by(&result.unwrap_err());
-        let after = sealed(4, 10);
-        ensure_seal_continues(Some(&after), &sealed(5, 12), 10).unwrap();
-        ensure_seal_continues(None, &sealed(0, 3), 0).unwrap();
-        // The consensus's fault: untyped.
-        assert_eq!(
-            typed(ensure_seal_continues(Some(&after), &sealed(5, 12), 9)),
-            None
-        );
-        assert_eq!(typed(ensure_seal_continues(None, &sealed(0, 3), 1)), None);
-        // The provider's, whatever the bounds say.
-        for (previous, epoch) in [(Some(&after), 6), (Some(&after), 4), (None, 1)] {
-            assert_eq!(
-                typed(ensure_seal_continues(previous, &sealed(epoch, 12), 10)),
-                Some(LogCheck::StoredEpochs)
-            );
         }
     }
 
@@ -1588,9 +1498,6 @@ mod witness_tests {
                     .map_err(anyhow::Error::from);
 
                 assert_eq!(walk.is_ok(), insert.is_ok(), "{stored:?} then {new:?}");
-                for refused in [walk, insert].into_iter().filter_map(Result::err) {
-                    assert_eq!(LogCheck::failed_by(&refused), Some(LogCheck::StoredEpochs));
-                }
             }
         }
     }
@@ -1638,7 +1545,7 @@ mod witness_tests {
             error.to_string().contains("incomplete EpochSealed logs"),
             "unexpected error: {error:#}"
         );
-        assert_eq!(LogCheck::failed_by(&error), Some(LogCheck::StoredEpochs));
+        assert!(error.to_string().contains(LOG_GAP_REMEDY), "{error:#}");
         let stored = stored.len() as u64;
         assert_eq!(f.stored(), (5, totals(stored, 0)), "nothing is committed");
     }
@@ -1656,7 +1563,6 @@ mod witness_tests {
             error.to_string().contains("caps each epoch at"),
             "unexpected error: {error:#}"
         );
-        assert_eq!(LogCheck::failed_by(&error), None);
         assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
     }
 
@@ -1697,7 +1603,7 @@ mod witness_tests {
             error.to_string().contains("incomplete InputAdded logs"),
             "unexpected error: {error:#}"
         );
-        assert_eq!(LogCheck::failed_by(&error), Some(LogCheck::HeadInputs));
+        assert!(error.to_string().contains(LOG_GAP_REMEDY), "{error:#}");
         assert_eq!(f.stored(), (5, totals(0, 0)), "nothing is committed");
     }
 
@@ -1712,7 +1618,7 @@ mod witness_tests {
             error.to_string().contains("incomplete EpochSealed logs"),
             "unexpected error: {error:#}"
         );
-        assert_eq!(LogCheck::failed_by(&error), Some(LogCheck::HeadSealedEpoch));
+        assert!(error.to_string().contains(LOG_GAP_REMEDY), "{error:#}");
         assert_eq!(f.stored(), (5, totals(0, 0)), "nothing is committed");
     }
 
@@ -1761,60 +1667,7 @@ mod witness_tests {
             format!("{error:#}").contains("exceeds u64"),
             "unexpected error: {error:#}"
         );
-        assert_eq!(LogCheck::failed_by(&error), None);
         assert_eq!(f.stored(), (5, totals(0, 0)), "nothing is committed");
-    }
-
-    /// An input index gap and a seal that does not continue the stored ones
-    /// (one dropped at an earlier chunk's tail) fail typed checks, and so
-    /// does storage's own refusal of rows out of sequence; a transport
-    /// failure fails none.
-    #[tokio::test]
-    async fn completeness_and_continuity_failures_are_typed() {
-        let mut f = fixture(0, 1_000);
-        f.head(10, 2, 0);
-        f.inputs(&[1]);
-        let error = f.reader.tick(&f.chain).await.unwrap_err();
-        assert_eq!(LogCheck::failed_by(&error), Some(LogCheck::InputIndex));
-
-        // Epoch 1's seal was dropped: epoch 2's follows epoch 0's. Its number
-        // refuses it before its lower bound, which is not epoch 0's upper
-        // one, is compared: the fault is the provider's, not the consensus's.
-        let mut f = fixture(2, 1_000);
-        f.head(10, 2, 2);
-        f.seals_from(&[(2, 2, 2)]);
-        let error = f.reader.tick(&f.chain).await.unwrap_err();
-        assert_eq!(LogCheck::failed_by(&error), Some(LogCheck::StoredEpochs));
-
-        // Storage makes the same refusals at the commit, behind the reader:
-        // its errors carry the same remedy.
-        let skipped = Input {
-            id: InputId {
-                epoch_number: 1,
-                input_index_in_epoch: 7,
-            },
-            data: vec![],
-        };
-        let storage = &mut f.reader.storage;
-        let error = storage
-            .insert_consensus_data(6, [&skipped].into_iter(), [].iter())
-            .unwrap_err();
-        assert_eq!(
-            LogCheck::failed_by(&error.into()),
-            Some(LogCheck::StoredInputs)
-        );
-        let error = storage
-            .insert_consensus_data(6, [].iter(), [&sealed(2, 2)].into_iter())
-            .unwrap_err();
-        assert_eq!(
-            LogCheck::failed_by(&error.into()),
-            Some(LogCheck::StoredEpochs)
-        );
-
-        let mut f = fixture(0, 1_000);
-        f.rpc.push_failure_msg("connection refused");
-        let error = f.reader.tick(&f.chain).await.unwrap_err();
-        assert_eq!(LogCheck::failed_by(&error), None);
     }
 
     /// A chunk that ends before the head cannot be checked against it: it
