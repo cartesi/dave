@@ -474,8 +474,10 @@ on Ethereum.
 
 The honest node builds a child commitment from the latest view but joins
 only from finalized state, so a join lands about `max(build, finality) +
-inclusion` after the seal. `T + G` covers that while finality stays within
-`T` (13 to 19 minutes on Ethereum today). A finality stall while blocks
+inclusion` after the seal, one polling interval later when the child's
+creation finalizes during the build (the tick plans from the view it took
+before building). `T + G` covers that while finality stays within `T` (13 to
+19 minutes on Ethereum today). A finality stall while blocks
 continue holds every join the same way, and what it adds past `T` draws on
 `C`, as does the root join's one finality delay; a joined match's responses
 read latest and do not wait for it. A chain with slower finality must not reuse Ethereum's `T` without checking it.
