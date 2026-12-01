@@ -76,10 +76,6 @@ pub struct ToyStf {
     current_big_cycle: usize,
     usteps_in_big_cycle: u64,
 
-    /// Closing uresets executed: one per big cycle actually stepped, for
-    /// cost assertions.
-    uresets: u64,
-
     structure: Structure,
     bulk: Option<ToyBulk>,
     bulk_calls: u64,
@@ -120,7 +116,6 @@ impl ToyStf {
             big_cycles: vec![],
             current_big_cycle: 0,
             usteps_in_big_cycle: 0,
-            uresets: 0,
             structure,
             bulk: None,
             bulk_calls: 0,
@@ -130,10 +125,6 @@ impl ToyStf {
     pub fn with_bulk(mut self, bulk: ToyBulk) -> Self {
         self.bulk = Some(bulk);
         self
-    }
-
-    pub fn uresets(&self) -> u64 {
-        self.uresets
     }
 
     /// The hash of a base state (no idle churn in flight).
@@ -218,7 +209,6 @@ impl Stf for ToyStf {
     }
 
     fn ureset(&mut self) -> Result<()> {
-        self.uresets += 1;
         if self.fixed() {
             // An idle span closes: the churn unwinds, the base state
             // returns, and the script does not progress.

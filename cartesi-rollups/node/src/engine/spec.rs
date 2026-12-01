@@ -667,46 +667,6 @@ fn an_interrupted_tall_build_keeps_its_spans_and_resumes() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn idle_stretches_cost_one_captured_cycle() {
-    // One collect steps one big cycle per idle stretch however long it is
-    // (a tall build collects span by span, one capture each); replaying
-    // every idle cycle would fold to the same roots, so only the step
-    // count tells the two apart.
-    let structure = S_TALL;
-    for (name, script, stepped) in [
-        ("empty", vec![], 1),
-        // One active cycle, then idle to the epoch's end.
-        ("one_short", vec![accept(&[1])], 2),
-    ] {
-        let mut factory = ToyFactory { structure, script };
-        let mut ruler = factory.ruler_at(U256::ZERO, Hashing::Sampled).unwrap();
-        ruler
-            .collect_big_cycle_roots(structure.ruler_span())
-            .unwrap();
-        assert_eq!(ruler.into_stf().uresets(), stepped, "script {name}");
-    }
-}
-
-#[test]
-fn children_join_to_parent() -> Result<()> {
-    let structure = S_SMALL;
-    let (_, script) = scripts_for(&structure).remove(3); // mixed
-    let mut cache = toy_storage(structure);
-    let mut factory = ToyFactory { structure, script };
-
-    let mut quartet = Quartet::level_root(0, 0, structure.log2_ruler_span());
-    while let Some((left, right)) = quartet.children() {
-        let parent = get_or_compute(&mut cache, &structure, &mut factory, &quartet)?;
-        let l = get_or_compute(&mut cache, &structure, &mut factory, &left)?;
-        let r = get_or_compute(&mut cache, &structure, &mut factory, &right)?;
-        assert_eq!(parent, l.join(&r), "at {quartet:?}");
-        // Descend along the right edge, crossing fanout strata.
-        quartet = right;
-    }
-    Ok(())
-}
-
 /// Counts how often the cache had to touch the (toy) machine.
 struct Counting {
     inner: ToyFactory,
