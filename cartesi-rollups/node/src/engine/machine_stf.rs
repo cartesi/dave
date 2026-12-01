@@ -698,7 +698,7 @@ impl Positioner {
     /// a full store of each crossed boundary (about 410 MiB on the
     /// stress image) bought nothing more.
     fn cross(&mut self, floor: u64, hash: Hash, to: u64) -> Result<()> {
-        let (mut machine, mut batch) = self.store.begin_crossing(self.epoch, floor, hash)?;
+        let (mut machine, mut batch) = self.store.begin_advances_at(self.epoch, floor, hash)?;
         for window in floor..to {
             let payload = self
                 .store

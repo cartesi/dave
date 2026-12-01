@@ -293,7 +293,11 @@ impl Storage {
         self.begin_advances_at(plan.epoch, plan.boundary_input, plan.boundary_hash)
     }
 
-    fn begin_advances_at(
+    /// Opens a batch on a working clone of a verified stored boundary. Dispute
+    /// positioning crosses on it too, whole windows at a time, rotated with
+    /// [`Storage::rotate_accepted`] and [`Storage::rotate_reverted`] and
+    /// recording no window roots.
+    pub(crate) fn begin_advances_at(
         &self,
         epoch: u64,
         input: u64,
@@ -488,19 +492,6 @@ impl Storage {
             self.commit_clone(staged, hash)?;
         }
         Ok(())
-    }
-
-    /// Dispute positioning's crossing: the runner's clone chain from a
-    /// verified stored boundary, whole windows at a time, rotated with
-    /// [`Storage::rotate_accepted`] and [`Storage::rotate_reverted`] and
-    /// recording no window roots.
-    pub(crate) fn begin_crossing(
-        &self,
-        epoch: u64,
-        input: u64,
-        hash: Hash,
-    ) -> Result<(RollupsMachine, AdvanceBatch)> {
-        self.begin_advances_at(epoch, input, hash)
     }
 
     /// Publishes and registers a crossing's final boundary, the only one
@@ -1008,7 +999,7 @@ mod tests {
         append_inputs(&mut s, 0, 3);
         let hash = s.snapshot_hash(0, 0).unwrap().unwrap();
 
-        let (mut machine, mut batch) = s.begin_crossing(0, 0, hash).unwrap();
+        let (mut machine, mut batch) = s.begin_advances_at(0, 0, hash).unwrap();
         let mut accepted = Digest::new(hash);
         for offset in 0..2 {
             accepted = mutate(&mut machine, offset, 0x40 + offset as u8);
@@ -1049,7 +1040,7 @@ mod tests {
         };
         let before = listing(&s);
 
-        let (mut machine, mut batch) = s.begin_crossing(0, 0, hash).unwrap();
+        let (mut machine, mut batch) = s.begin_advances_at(0, 0, hash).unwrap();
         let accepted = mutate(&mut machine, 0, 0x40);
         machine.increment_input();
         s.rotate_accepted(&mut batch, &mut machine, accepted.into())
