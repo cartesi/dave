@@ -36,6 +36,7 @@ use super::open::{Storage, snapshots_path};
 use super::rollups_machine::RollupsMachine;
 use crate::engine::InputBoundary;
 
+use anyhow::Context;
 use cartesi_machine::config::runtime::RuntimeConfig;
 use cartesi_machine::stored::{Durable, Stored, Volatile};
 use cartesi_machine::types::Hash;
@@ -343,7 +344,7 @@ pub(super) fn snapshot_hash_in(
 /// Indexes a published machine as a boundary. Each coordinate has one
 /// writer that reaches it once (the seed, a batch, a roll, or a crossing,
 /// which publishes only past the nearest row), so a second write is local
-/// damage and fails as a constraint error.
+/// damage and fails as a constraint error, named for the operator.
 pub(super) fn insert_snapshot_in(
     tx: &Transaction,
     epoch_number: u64,
@@ -360,7 +361,13 @@ pub(super) fn insert_snapshot_in(
         u64_to_i64(epoch_number),
         u64_to_i64(input_number),
         state_hash
-    ])?;
+    ])
+    .with_context(|| {
+        format!(
+            "storing the boundary of epoch {epoch_number} at input {input_number}; a row \
+             already there is local damage: rebuild the data directory"
+        )
+    })?;
     Ok(())
 }
 
