@@ -12,8 +12,8 @@ mod escalation;
 pub mod fatal;
 pub mod machine_runner;
 pub mod provider;
+pub mod signals;
 pub mod storage;
-pub mod sync;
 
 // Shared primitives, folded in from the old common-rs crates: the
 // node is their only consumer, and if it ever extracts to its own
@@ -44,7 +44,7 @@ use crate::chain::Chain;
 use crate::epoch_manager::EpochManager;
 use crate::fatal::Panicked;
 use crate::machine_runner::MachineRunner;
-use crate::sync::StopSignals;
+use crate::signals::StopSignals;
 
 /// Runs the node: one runtime, three workers, explicit spawns and
 /// select arms - deliberately not a Worker abstraction, so each edit
