@@ -156,7 +156,7 @@ refuses an image whose uarch state is not that pristine uarch (custom uarch
 code, or an image built by another emulator) or whose hash tree is not
 Keccak-256. The image's files must be owner-writable (`chmod -R u+w`): the
 copy the node seeds keeps each file's mode and opens it for writing, so a
-read-only image fails the first start (exit 1) with nothing seeded.
+read-only image fails the first start (exit 30) with nothing seeded.
 
 One node process owns a data directory: startup locks its `node.lock` and
 refuses a directory another process holds, or one on a filesystem without

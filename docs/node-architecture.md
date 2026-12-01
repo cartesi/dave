@@ -77,9 +77,12 @@ table). A new directory is seeded in one transaction: the initial watermark,
 the seed epoch's start boundary, the completion cursor at that epoch and the
 pins. Before it the seed opens its clone of the image for writing, to rebuild
 the hash tree, and the clone keeps the image's file modes: an image whose
-files are not owner-writable fails there (exit 1), with nothing published or
-pinned. So a deployment or flag these checks reject cannot alter local state;
-the seed's failure leaves only the directory and an empty database. The runner samples each window at the pinned root stride. Other
+files are not owner-writable fails there, with nothing published or pinned.
+Any failure of that open is terminal (exit 30): a restart would clone the
+image and rebuild its tree only to fail again. So a deployment or flag these
+checks reject cannot alter local state; the seed's failure leaves only the
+directory and an empty database. The runner samples each window at the
+pinned root stride. Other
 operator mistakes (an unknown chain id, an unreadable or invalid key, an
 endpoint on another chain, an address that is not a Dave application) are
 errors that name their flag too, and add no key material; no error quotes an
