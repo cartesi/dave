@@ -639,6 +639,79 @@ fn a_killed_tall_build_resumes_after_its_stored_spans() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_tall_build_that_fails_keeps_the_spans_it_finished() -> Result<()> {
+    // The ruler expects the whole script but its toy holds only the first
+    // `cut` inputs, so the build fails feeding window `cut`, at the first
+    // transition of its first span. Every span before that must already be
+    // stored, by the build itself, and a whole build then resumes after
+    // them.
+    let structure = S_TALL;
+    let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
+    let spans = 1u64 << PRECOMPUTE_LEVELS;
+    let spans_per_window = spans / structure.max_inputs();
+    let (name, script) = scripts_for(&structure)
+        .into_iter()
+        .find(|(name, _)| *name == "full_epoch")
+        .unwrap();
+    let reference = oracle_tree(&structure, &script);
+    for cut in 1..script.len() {
+        let (_cache_dir, mut cache) = toy_storage(structure);
+        let mut failing = CutScript {
+            structure,
+            script: script.clone(),
+            cut,
+        };
+        assert!(get_or_compute(&mut cache, &structure, &mut failing, &root).is_err());
+        assert_eq!(cache.quartet_node(&root)?, None, "cut {cut}");
+        let failed_at = cut as u64 * spans_per_window;
+        for index in 0..spans {
+            let expected = (index < failed_at).then(|| {
+                reference_node(&reference, PRECOMPUTE_LEVELS, U256::from(index)).root_hash()
+            });
+            assert_eq!(
+                cache.quartet_node(&bottom_span(&root, index))?,
+                expected,
+                "cut {cut}, span {index}"
+            );
+        }
+
+        let mut resumed = Counting {
+            inner: ToyFactory {
+                structure,
+                script: script.clone(),
+            },
+            calls: 0,
+        };
+        assert_eq!(
+            get_or_compute(&mut cache, &structure, &mut resumed, &root)?,
+            reference.root_hash(),
+            "cut {cut}"
+        );
+        assert_eq!(resumed.calls, 1, "cut {cut}");
+        assert_fanout(&cache, &reference, &root, 0, name)?;
+    }
+    Ok(())
+}
+
+/// A toy whose ruler counts the whole script's inputs while its machine
+/// holds only the first `cut`: the feed of input `cut` fails.
+struct CutScript {
+    structure: Structure,
+    script: Vec<ToyInput>,
+    cut: usize,
+}
+
+impl RulerFactory for CutScript {
+    type S = ToyStf;
+    fn ruler_at(&mut self, position: U256, _hashing: Hashing) -> Result<Ruler<ToyStf>> {
+        let stf = ToyStf::new(self.structure, self.script[..self.cut].to_vec());
+        let mut ruler = Ruler::new(stf, self.structure, self.script.len() as u64);
+        ruler.advance(position)?;
+        Ok(ruler)
+    }
+}
+
 /// Counts how often the cache had to touch the (toy) machine.
 struct Counting {
     inner: ToyFactory,
