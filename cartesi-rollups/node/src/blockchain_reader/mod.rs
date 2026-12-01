@@ -504,8 +504,9 @@ impl BlockchainReader {
         Ok((inputs, sealed_epochs))
     }
 
-    /// The chunk's seals in chain order, each checked to continue the one
-    /// before it; `stored` is the last seal already ingested.
+    /// The chunk's seals in chain order, each checked to carry the epoch
+    /// number after the one before it; `stored` is the last seal already
+    /// ingested.
     async fn collect_sealed_epochs(
         &mut self,
         chain: &Chain,
@@ -523,27 +524,40 @@ impl BlockchainReader {
                 current_block,
             )
             .await?;
-        let bound = |bound: U256| {
-            u64::try_from(bound)
-                .with_context(|| format!("EpochSealed input bound {bound} exceeds u64"))
-        };
         let mut epochs: Vec<Epoch> = Vec::with_capacity(logs.len());
         for (e, meta) in &logs {
             let epoch = Epoch {
                 epoch_number: u64::try_from(e.epochNumber).with_context(|| {
                     format!("EpochSealed epoch number {} exceeds u64", e.epochNumber)
                 })?,
-                input_index_boundary: bound(e.inputIndexUpperBound)?,
+                input_index_boundary: u64::try_from(e.inputIndexUpperBound).with_context(|| {
+                    format!(
+                        "EpochSealed input bound {} exceeds u64",
+                        e.inputIndexUpperBound
+                    )
+                })?,
                 root_tournament: e.tournament,
                 block_created_number: meta
                     .block_number
                     .context("EpochSealed log has no block number")?,
             };
-            ensure_seal_continues(
-                epochs.last().or(stored),
-                &epoch,
-                bound(e.inputIndexLowerBound)?,
-            )?;
+            // Storage refuses the same gap at the commit, but the numbering
+            // runs first and would read the inputs past a missing seal into
+            // the wrong epochs. Refused here, the error names the remedy for
+            // a seal missing from a stored chunk's tail, the one stall a
+            // retry never heals.
+            let previous = epochs.last().or(stored);
+            let next = previous.map_or(Some(0), |previous| previous.epoch_number.checked_add(1));
+            anyhow::ensure!(
+                Some(epoch.epoch_number) == next,
+                "epoch {}'s seal follows {}: incomplete EpochSealed logs from the provider; \
+                 {LOG_GAP_REMEDY}",
+                epoch.epoch_number,
+                previous.map_or("no seal".to_string(), |previous| format!(
+                    "epoch {}'s",
+                    previous.epoch_number
+                )),
+            );
             info!(
                 "epoch received: epoch_number {}, input_index_boundary {}, root_tournament {}",
                 epoch.epoch_number, epoch.input_index_boundary, epoch.root_tournament
@@ -598,18 +612,9 @@ impl BlockchainReader {
         let mut input_events_peekable = input_events.iter().peekable();
         for epoch in sealed_epochs {
             if last_input_epoch_number > epoch.epoch_number {
-                // Every eagerly split window before the last stored input is
-                // full. Count backwards from that input to check the seal.
-                let expected = next_index
-                    - next_input_index_in_epoch
-                    - (last_input_epoch_number - epoch.epoch_number - 1) * max_inputs;
-                anyhow::ensure!(
-                    expected == epoch.input_index_boundary,
-                    "epoch {} seal ends at {}, stored inputs end at {expected}; \
-                     this node needs a DaveConsensus that caps each epoch at {max_inputs} inputs",
-                    epoch.epoch_number,
-                    epoch.input_index_boundary
-                );
+                // Numbered already: the stored seal, or a window split
+                // eagerly at the cap the consensus seals at. The roll checks
+                // the seal against the stored inputs.
                 continue;
             }
             // iterate through newly sealed epochs, fill in the inputs accordingly
@@ -711,53 +716,11 @@ fn ensure_complete(head: u64, ingested: Totals, onchain: Totals) -> Result<()> {
     Ok(())
 }
 
-/// A seal continues the one before it, in number and in inputs.
-///
-/// Its epoch number is the next one, 0 with no seal before it: the density
-/// storage's `insert_epochs_in` requires at the commit, repeated here because
-/// a gap must be refused before the numbering. A gap is a seal log the
-/// provider left out, in this response or at the tail of a chunk already
-/// stored, and the inputs numbered past it sit in the wrong epochs: the
-/// numbering's own checks would report them as a consensus with another cap.
-///
-/// Its lower bound is the previous seal's upper bound, 0 for epoch 0. The
-/// numbering takes each epoch's first input from there without reading the
-/// lower bound, so a consensus whose epochs overlap or leave a gap would be
-/// numbered wrong in silence.
-fn ensure_seal_continues(previous: Option<&Epoch>, epoch: &Epoch, lower: u64) -> Result<()> {
-    let (next, expected) = match previous {
-        Some(previous) => (
-            previous.epoch_number.checked_add(1),
-            previous.input_index_boundary,
-        ),
-        None => (Some(0), 0),
-    };
-    anyhow::ensure!(
-        Some(epoch.epoch_number) == next,
-        "epoch {}'s seal follows {}: incomplete EpochSealed logs from the provider; \
-         {LOG_GAP_REMEDY}",
-        epoch.epoch_number,
-        previous.map_or("no seal".to_string(), |previous| format!(
-            "epoch {}'s",
-            previous.epoch_number
-        )),
-    );
-    anyhow::ensure!(
-        lower == expected,
-        "epoch {} seals inputs from {lower}, but the inputs sealed before it end at \
-         {expected}; this node needs a DaveConsensus whose epochs are contiguous",
-        epoch.epoch_number
-    );
-    Ok(())
-}
-
 /// Numbers events up to a sealed epoch's input upper bound, or splits full
 /// windows into successive epochs while open (`u64::MAX`). Checks each event's
 /// own index against the next expected one and a sealed epoch's end against
 /// its bound: a log dropped before the chunk's last one fails the tick before
 /// anything is stored. One dropped at the chunk's tail is [`ensure_complete`]'s.
-/// A seal that ends past the inputs is missing logs; one that ends below them,
-/// or spans more than `max_inputs`, comes from a consensus with another cap.
 fn construct_input_ids<'a>(
     mut epoch_number: u64,
     input_index_boundary: u64,
@@ -809,17 +772,10 @@ fn construct_input_ids<'a>(
     }
     if input_index_boundary != u64::MAX {
         anyhow::ensure!(
-            *next_index >= input_index_boundary,
-            "epoch {epoch_number} seals at input {input_index_boundary}, but only \
-             {next_index} inputs arrived: incomplete logs from the provider; {LOG_GAP_REMEDY}"
-        );
-        // The inputs numbered past the bound came in blocks before the
-        // seal's, so the seal counted them, and it follows the previous seal
-        // (`ensure_seal_continues`): it left them out by its cap alone.
-        anyhow::ensure!(
             *next_index == input_index_boundary,
-            "epoch {epoch_number} seal ends at {input_index_boundary}, stored inputs end at \
-             {next_index}; this node needs a DaveConsensus that caps each epoch at \
+            "epoch {epoch_number}'s seal ends at input {input_index_boundary}, but the inputs \
+             numbered into it end at {next_index}: incomplete InputAdded logs from the \
+             provider ({LOG_GAP_REMEDY}), or a consensus that does not cap each epoch at \
              {max_inputs} inputs"
         );
         *next_input_index_in_epoch = 0;
@@ -1018,46 +974,6 @@ mod input_numbering_tests {
             .iter()
             .map(|input| (input.id.epoch_number, input.id.input_index_in_epoch))
             .collect()
-    }
-
-    #[test]
-    fn an_uncapped_late_seal_is_refused_after_eager_splitting() {
-        let (_dir, mut reader) = reader();
-        let inputs = reader
-            .number_inputs(&events(&[0, 1, 2]), &[sealed(0, 0)], 2)
-            .unwrap();
-        reader
-            .storage
-            .insert_consensus_data(1, inputs.iter(), [&sealed(0, 0)].into_iter())
-            .unwrap();
-        let error = reader
-            .number_inputs(&[], &[sealed(0, 0), sealed(1, 3)], 2)
-            .unwrap_err();
-        assert!(error.to_string().contains("caps each epoch at 2 inputs"));
-    }
-
-    /// The other direction: a consensus with a smaller cap seals fewer
-    /// inputs than the node numbered into the epoch. More inputs arrived,
-    /// not fewer, so it is not the provider's fault.
-    #[test]
-    fn a_seal_below_the_stored_inputs_names_the_cap() {
-        let (_dir, mut reader) = reader();
-        let inputs = reader
-            .number_inputs(&events(&[0, 1]), &[sealed(0, 0)], 2)
-            .unwrap();
-        assert_eq!(ids(&inputs), [(1, 0), (1, 1)]);
-        reader
-            .storage
-            .insert_consensus_data(1, inputs.iter(), [&sealed(0, 0)].into_iter())
-            .unwrap();
-        let error = reader
-            .number_inputs(&[], &[sealed(0, 0), sealed(1, 1)], 2)
-            .unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "epoch 1 seal ends at 1, stored inputs end at 2; \
-             this node needs a DaveConsensus that caps each epoch at 2 inputs"
-        );
     }
 
     #[test]
@@ -1281,24 +1197,15 @@ mod witness_tests {
             ));
         }
 
-        /// Seals that start at input 0, as epoch 1's does after the
-        /// fixture's empty epoch 0.
+        /// Queues seals as (epoch number, upper bound); the reader does not
+        /// read the lower bound.
         fn seals(&self, seals: &[(u64, u64)]) {
-            let from_zero: Vec<_> = seals
-                .iter()
-                .map(|&(epoch, upper)| (epoch, 0, upper))
-                .collect();
-            self.seals_from(&from_zero);
-        }
-
-        /// Queues seals as (epoch number, lower bound, upper bound).
-        fn seals_from(&self, seals: &[(u64, u64, u64)]) {
             let logs: Vec<Log> = seals
                 .iter()
-                .map(|&(epoch_number, lower, bound)| {
+                .map(|&(epoch_number, bound)| {
                     let event = EpochSealed {
                         epochNumber: U256::from(epoch_number),
-                        inputIndexLowerBound: U256::from(lower),
+                        inputIndexLowerBound: U256::ZERO,
                         inputIndexUpperBound: U256::from(bound),
                         initialMachineStateHash: B256::ZERO,
                         outputsMerkleRoot: B256::ZERO,
@@ -1414,20 +1321,20 @@ mod witness_tests {
 
         let error = f.reader.tick(&f.chain).await.unwrap_err();
         assert!(
-            error.to_string().contains("seals at input 3"),
+            error.to_string().contains("ends at input 3"),
             "unexpected error: {error:#}"
         );
         assert!(error.to_string().contains(LOG_GAP_REMEDY), "{error:#}");
         assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
     }
 
-    /// Each seal's lower bound is checked against the seal before it, the
-    /// stored one for the chunk's first and the chunk's own after that.
+    /// Each seal's number follows the seal before it, the stored one for the
+    /// chunk's first and the chunk's own after that.
     #[tokio::test]
     async fn seals_that_continue_each_other_are_ingested() {
         let mut f = fixture(2, 1_000);
         f.head(10, 3, 3);
-        f.seals_from(&[(1, 0, 2), (2, 2, 2), (3, 2, 3)]);
+        f.seals(&[(1, 2), (2, 2), (3, 3)]);
         f.inputs(&[2]);
 
         assert!(f.reader.tick(&f.chain).await.unwrap());
@@ -1435,134 +1342,34 @@ mod witness_tests {
         assert_eq!(f.reader.storage.input_count(3).unwrap(), 1);
     }
 
-    /// The numbering never reads a lower bound, so without this check a
-    /// seal that skips or repeats an input would be ingested: here epoch
-    /// 2's seal agrees with the stored count and starts one input early.
+    /// A seal dropped at the tail of a chunk already stored: epoch 2's
+    /// follows epoch 0's. No retry heals it, so its error names the remedy.
     #[tokio::test]
-    async fn a_seal_that_does_not_start_at_the_previous_bound_is_refused() {
-        for seals in [
-            // against the chunk's own previous seal
-            vec![(1, 0, 2), (2, 1, 2)],
-            // against the stored one
-            vec![(1, 1, 2)],
-        ] {
-            let mut f = fixture(2, 1_000);
-            f.head(10, 2, seals.len() as u64);
-            f.seals_from(&seals);
-
-            let error = f.reader.tick(&f.chain).await.unwrap_err();
-            assert!(
-                error.to_string().contains("whose epochs are contiguous"),
-                "unexpected error: {error:#}"
-            );
-            assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
-        }
-    }
-
-    /// The walk's density check repeats the one storage makes at the commit,
-    /// so that a gap is refused before the numbering. The two must refuse the
-    /// same seals; all bounds are 0 here, so only the numbers can fail.
-    #[test]
-    fn the_walk_refuses_the_seal_numbers_storage_refuses() {
-        let seals = |numbers: &[u64]| -> Vec<Epoch> {
-            numbers.iter().map(|&number| sealed(number, 0)).collect()
-        };
-        let new_seals: [&[u64]; 10] = [
-            &[0],
-            &[1],
-            &[2],
-            &[3],
-            &[0, 1],
-            &[1, 2],
-            &[2, 3],
-            &[1, 3],
-            &[2, 2],
-            &[2, 1],
-        ];
-        for stored in [&[][..], &[0], &[0, 1]] {
-            for new in new_seals {
-                let (_dir, mut storage) = crate::storage::sql::test_helper::setup_storage();
-                let (stored, new) = (seals(stored), seals(new));
-                storage
-                    .insert_consensus_data(1, [].iter(), stored.iter())
-                    .unwrap();
-
-                let mut previous = stored.last();
-                let mut walk = Ok(());
-                for epoch in &new {
-                    walk = walk.and_then(|()| ensure_seal_continues(previous, epoch, 0));
-                    previous = Some(epoch);
-                }
-                let insert = storage
-                    .insert_consensus_data(2, [].iter(), new.iter())
-                    .map_err(anyhow::Error::from);
-
-                assert_eq!(walk.is_ok(), insert.is_ok(), "{stored:?} then {new:?}");
-            }
-        }
-    }
-
-    /// A seal log dropped at the tail of a chunk already stored: epoch 1's
-    /// seal, over input 0 alone, never arrived, so the inputs after it were
-    /// numbered on into epoch 1 and split at the cap (taken as 2 for the
-    /// stored rows). Epoch 2's seal is refused by its number, before the
-    /// numbering, whether the inputs are all stored or one arrives with the
-    /// seal. Over these rows the numbering would name no cap: with all
-    /// stored, its re-check of the stored seal counts back at the
-    /// production cap and underflows, a panic; with one arriving, it
-    /// numbers that input past the gap and storage refuses the row.
-    #[tokio::test]
-    async fn a_seal_after_a_dropped_one_is_refused_before_the_numbering() {
-        seal_after_a_dropped_one(&[(1, 0), (1, 1), (2, 0), (2, 1)], &[]).await;
-        seal_after_a_dropped_one(&[(1, 0), (1, 1)], &[2]).await;
-    }
-
-    /// Epoch 2's seal [1, 3) arrives over `stored` input ids, with the
-    /// inputs `arriving` in its chunk.
-    async fn seal_after_a_dropped_one(stored: &[(u64, u64)], arriving: &[u64]) {
-        let (dir, mut storage) = crate::storage::sql::test_helper::setup_storage();
-        let inputs: Vec<Input> = stored
-            .iter()
-            .map(|&(epoch_number, input_index_in_epoch)| Input {
-                id: InputId {
-                    epoch_number,
-                    input_index_in_epoch,
-                },
-                data: vec![],
-            })
-            .collect();
-        storage
-            .insert_consensus_data(5, inputs.iter(), [&sealed(0, 0)].into_iter())
-            .unwrap();
-        let count = (stored.len() + arriving.len()) as u64;
-        let mut f = fixture_over(dir, storage, 1_000);
-        f.head(10, count, 2);
-        f.seals_from(&[(2, 1, 3)]);
-        f.inputs(arriving);
+    async fn a_seal_after_a_dropped_one_is_refused() {
+        let mut f = fixture(2, 1_000);
+        f.head(10, 2, 2);
+        f.seals(&[(2, 2)]);
 
         let error = f.reader.tick(&f.chain).await.unwrap_err();
-        assert!(
-            error.to_string().contains("incomplete EpochSealed logs"),
-            "unexpected error: {error:#}"
-        );
-        assert!(error.to_string().contains(LOG_GAP_REMEDY), "{error:#}");
-        let stored = stored.len() as u64;
-        assert_eq!(f.stored(), (5, totals(stored, 0)), "nothing is committed");
+        for expected in ["incomplete EpochSealed logs", LOG_GAP_REMEDY] {
+            assert!(error.to_string().contains(expected), "{error:#}");
+        }
+        assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
     }
 
-    /// A seal whose bound is below the stored count is the consensus's, not
-    /// the provider's: no remedy is named, and nothing is committed.
+    /// A seal that ends below the stored inputs of its epoch can come from
+    /// missing logs or from a consensus with another cap: its error names
+    /// both, and nothing is committed.
     #[tokio::test]
-    async fn a_seal_below_the_stored_count_is_not_a_provider_fault() {
+    async fn a_seal_below_the_stored_count_names_both_causes() {
         let mut f = fixture(2, 1_000);
         f.head(10, 2, 1);
         f.seals(&[(1, 1)]);
 
         let error = f.reader.tick(&f.chain).await.unwrap_err();
-        assert!(
-            error.to_string().contains("caps each epoch at"),
-            "unexpected error: {error:#}"
-        );
+        for expected in [LOG_GAP_REMEDY, "does not cap each epoch at"] {
+            assert!(error.to_string().contains(expected), "{error:#}");
+        }
         assert_eq!(f.stored(), (5, totals(2, 0)), "nothing is committed");
     }
 
