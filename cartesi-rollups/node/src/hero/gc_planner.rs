@@ -9,112 +9,57 @@
 use std::collections::HashMap;
 
 use alloy::primitives::Address;
-use thiserror::Error;
 
 use crate::tournament::{
     dispute::{Dispute, MatchStatus, Tournament},
     domain::{GcIntent, TournamentStanding},
 };
 
-#[derive(Clone, Debug, Error, PartialEq, Eq)]
-pub enum GcPlanError {
-    #[error("reachable tournament {0} has no standing observation")]
-    MissingTournament(Address),
-}
-
-/// Return the highest-priority cleanup currently known to be legal.
-///
-/// Deeper work wins globally; stable tree order breaks ties. When an inner
-/// tournament is itself eliminable, its parent action replaces all cleanup
-/// inside that subtree.
+/// Return the first cleanup currently known to be legal, a subtree's before
+/// its parent's own: a deep deletion starts the windows (the child's
+/// closure, its winner's carryover) that its ancestors wait on. When an
+/// inner tournament is itself eliminable, its parent's action replaces all
+/// cleanup inside that subtree.
 pub fn plan_gc(
     dispute: &Dispute,
     standings: &HashMap<Address, TournamentStanding>,
     at: u64,
-) -> Result<Option<GcIntent>, GcPlanError> {
-    let mut best = None;
-    let mut order = 0;
-    plan_tournament(dispute.root(), standings, at, &mut order, &mut best)?;
-    Ok(best.map(|planned: PlannedGc| planned.intent))
-}
-
-struct PlannedGc {
-    depth: u64,
-    order: usize,
-    intent: GcIntent,
+) -> Option<GcIntent> {
+    plan_tournament(dispute.root(), standings, at)
 }
 
 fn plan_tournament(
     tournament: &Tournament,
     standings: &HashMap<Address, TournamentStanding>,
     at: u64,
-    order: &mut usize,
-    best: &mut Option<PlannedGc>,
-) -> Result<(), GcPlanError> {
-    standings
-        .get(&tournament.address())
-        .ok_or(GcPlanError::MissingTournament(tournament.address()))?;
-
-    for match_ in tournament.matches() {
-        match match_.status() {
-            MatchStatus::Clocked { eliminable_at } | MatchStatus::Leaf { eliminable_at }
-                if at >= *eliminable_at =>
-            {
-                consider(
-                    PlannedGc {
-                        depth: tournament.descriptor().level(),
-                        order: next_order(order),
-                        intent: GcIntent::EliminateMatch {
-                            tournament: tournament.address(),
-                            match_id: match_.id(),
-                        },
-                    },
-                    best,
-                );
-            }
-            MatchStatus::Inner { child } => {
-                let child_standing = standings
-                    .get(&child.address())
-                    .ok_or(GcPlanError::MissingTournament(child.address()))?;
-                if matches!(child_standing, TournamentStanding::InnerEliminable { .. }) {
-                    consider(
-                        PlannedGc {
-                            depth: child.descriptor().level(),
-                            order: next_order(order),
-                            intent: GcIntent::EliminateChild {
-                                parent_tournament: tournament.address(),
-                                child_tournament: child.address(),
-                            },
-                        },
-                        best,
-                    );
-                } else {
-                    plan_tournament(child, standings, at, order, best)?;
-                }
-            }
-            MatchStatus::Clocked { .. }
-            | MatchStatus::Leaf { .. }
-            | MatchStatus::Resolved { .. } => {}
+) -> Option<GcIntent> {
+    let subtrees = tournament.matches().find_map(|match_| {
+        let MatchStatus::Inner { child } = match_.status() else {
+            return None;
+        };
+        match standings.get(&child.address()) {
+            Some(TournamentStanding::InnerEliminable { .. }) => Some(GcIntent::EliminateChild {
+                parent_tournament: tournament.address(),
+                child_tournament: child.address(),
+            }),
+            _ => plan_tournament(child, standings, at),
         }
-    }
-
-    Ok(())
-}
-
-fn next_order(order: &mut usize) -> usize {
-    let current = *order;
-    *order += 1;
-    current
-}
-
-fn consider(candidate: PlannedGc, best: &mut Option<PlannedGc>) {
-    let replace = best.as_ref().is_none_or(|current| {
-        candidate.depth > current.depth
-            || (candidate.depth == current.depth && candidate.order < current.order)
     });
-    if replace {
-        *best = Some(candidate);
-    }
+    subtrees.or_else(|| {
+        tournament
+            .matches()
+            .find_map(|match_| match match_.status() {
+                MatchStatus::Clocked { eliminable_at } | MatchStatus::Leaf { eliminable_at }
+                    if at >= *eliminable_at =>
+                {
+                    Some(GcIntent::EliminateMatch {
+                        tournament: tournament.address(),
+                        match_id: match_.id(),
+                    })
+                }
+                _ => None,
+            })
+    })
 }
 
 #[cfg(test)]
@@ -200,9 +145,9 @@ mod tests {
             .unwrap();
         let standings = HashMap::from([(root, active())]);
 
-        assert_eq!(plan_gc(&dispute, &standings, 9).unwrap(), None);
+        assert_eq!(plan_gc(&dispute, &standings, 9), None);
         assert_eq!(
-            plan_gc(&dispute, &standings, 10).unwrap(),
+            plan_gc(&dispute, &standings, 10),
             Some(GcIntent::EliminateMatch {
                 tournament: root,
                 match_id,
@@ -211,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn deepest_due_work_wins_globally() {
+    fn a_subtree_is_cleaned_before_its_parent() {
         let root = address(1);
         let child = address(2);
         let shallow = MatchID {
@@ -257,7 +202,7 @@ mod tests {
         let standings = HashMap::from([(root, active()), (child, active())]);
 
         assert_eq!(
-            plan_gc(&dispute, &standings, 5).unwrap(),
+            plan_gc(&dispute, &standings, 5),
             Some(GcIntent::EliminateMatch {
                 tournament: child,
                 match_id: deep,
@@ -298,7 +243,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            plan_gc(&dispute, &standings, 5).unwrap(),
+            plan_gc(&dispute, &standings, 5),
             Some(GcIntent::EliminateChild {
                 parent_tournament: root,
                 child_tournament: child,

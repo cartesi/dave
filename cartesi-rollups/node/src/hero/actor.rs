@@ -231,7 +231,7 @@ impl Hero {
                     debug!("Hero waits: {reason:?}");
                 }
                 report_slow_tick(started, format!("{reason:?}"));
-                request = self.gc_request(&foam, &standings, latest_head.number)?;
+                request = self.gc_request(&foam, &standings, latest_head.number);
             }
             HeroDecision::Terminal(terminal) => {
                 // The epoch manager logs the result, once per tick.
@@ -284,13 +284,11 @@ impl Hero {
         dispute: &Dispute,
         standings: &HashMap<Address, TournamentStanding>,
         at: u64,
-    ) -> Result<Option<LaneRequest>> {
-        let Some(intent) = plan_gc(dispute, standings, at)? else {
-            return Ok(None);
-        };
+    ) -> Option<LaneRequest> {
+        let intent = plan_gc(dispute, standings, at)?;
         info!("plan cleanup intent: {intent:?}");
         let provider = self.reader.chain().provider();
-        Ok(Some(match intent {
+        Some(match intent {
             GcIntent::EliminateMatch {
                 tournament,
                 match_id,
@@ -299,7 +297,7 @@ impl Hero {
                 parent_tournament,
                 child_tournament,
             } => sender::eliminate_inner_tournament(provider, parent_tournament, child_tournament),
-        }))
+        })
     }
 }
 
