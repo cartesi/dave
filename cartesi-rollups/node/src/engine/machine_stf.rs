@@ -638,10 +638,10 @@ impl MachineStf {
     }
 }
 
-/// The engine's positioning residue: the store handle and a spawn
-/// counter. Positions rulers by resuming from the boundary store's
-/// nearest stored machine, crossing whole windows on the runner's clone
-/// chain, and advancing the remainder. The store is live: boundaries
+/// The engine's positioning residue: the store handle. Positions rulers
+/// by resuming from the boundary store's nearest stored machine,
+/// crossing whole windows on the runner's clone chain, and advancing
+/// the remainder. The store is live: boundaries
 /// recorded by any writer (the open regime's gap fill, an earlier
 /// crossing) shorten the next positioning. On a freshly initialized
 /// store only the epoch start exists. Constructed only by
@@ -653,7 +653,6 @@ pub struct Positioner {
     fed_windows: u64,
     store: Storage,
     epoch: u64,
-    spawned: usize,
     collector: Collector,
     /// The node's shutdown signal once [`DisputeSource::stop_on`] sets
     /// it; otherwise never requested.
@@ -685,7 +684,6 @@ impl DisputeSource<Positioner> {
             // every Storage user.
             store: Storage::new(storage.state_dir())?,
             epoch,
-            spawned: 0,
             collector,
             shutdown: ShutdownSignal::default(),
         };
@@ -700,14 +698,6 @@ impl DisputeSource<Positioner> {
     /// unstored span. Finished work stays stored for a restart.
     pub fn stop_on(&mut self, shutdown: ShutdownSignal) {
         self.factory_mut().shutdown = shutdown;
-    }
-
-    /// Machines loaded so far, which moves exactly when a build,
-    /// recompute or proof ran the machine; not one per build, since
-    /// positioning loads again after crossing inputs. Cached and
-    /// frontier-served nodes load none.
-    pub fn trips(&self) -> usize {
-        self.factory().spawned
     }
 }
 
@@ -774,7 +764,6 @@ impl RulerFactory for Positioner {
                 .store
                 .nearest_boundary_at_or_before(self.epoch, target)?;
 
-            self.spawned += 1;
             let mut stf = if boundary.0 == 0 {
                 MachineStf::load(&path, hashing)?
             } else {

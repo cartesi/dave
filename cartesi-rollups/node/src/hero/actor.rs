@@ -77,8 +77,6 @@ pub struct Hero {
     anchors: EpochAnchors,
     root_tournament: Address,
     reader: StateReader,
-    #[cfg(test)]
-    reobservations: usize,
 }
 
 /// One observation: the latest foam, its standings, and the Hero's path
@@ -158,15 +156,7 @@ impl Hero {
             anchors,
             root_tournament,
             reader,
-            #[cfg(test)]
-            reobservations: 0,
         })
-    }
-
-    /// Ticks whose observation was repeated after a build.
-    #[cfg(test)]
-    pub(crate) fn reobservations(&self) -> usize {
-        self.reobservations
     }
 
     pub async fn tick(&mut self) -> Result<HeroTick> {
@@ -183,27 +173,16 @@ impl Hero {
         // material) and proving to submission; operators compare it with
         // the deployed budgets.
         let started = Instant::now();
-        let trips = self.source.trips();
-        let mut observed = self.observe().await?;
-        if self.source.trips() != trips {
-            // Assembly ran machine work (tens of minutes for a two-level
-            // leaf) while the chain moved on: a child may have finalized for
-            // the join, and the head may have left a pruned provider's state
-            // window. Plan from a fresh observation, whose assembly reuses
-            // the build. Once: act on it even if it built again.
-            debug!("assembly ran machine work; observing again before planning");
-            #[cfg(test)]
-            {
-                self.reobservations += 1;
-            }
-            observed = self.observe().await?;
-        }
+        // Planned from the view taken before any build in this tick: a stale
+        // action reverts at estimation or is still the correct move, and the
+        // next tick sees what changed (node-architecture.md, Mutation
+        // scheduling). Reopen if a verb's stale form can land and be wrong.
         let Observation {
             head: latest_head,
             foam,
             standings: foam_standings,
             context: foam_context,
-        } = observed;
+        } = self.observe().await?;
         let chain = self.reader.chain().clone();
         let foam_decision = plan_hero(foam_context.snapshot());
 

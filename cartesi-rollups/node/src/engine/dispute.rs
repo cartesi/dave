@@ -296,6 +296,7 @@ impl<F: RulerFactory> DisputeSource<F> {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn factory(&self) -> &F {
         &self.factory
     }
