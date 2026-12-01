@@ -89,9 +89,9 @@ before debugging an unexpected revert on any settlement call. Deeper
 contract context: `cartesi-rollups/contracts/AGENTS.md`.
 
 Foreclosure never gates the node's dispute moves, cleanup or bond recovery.
-The node reads foreclosure at the Hero's head on every tick of a dispute and
-plans no claim, staging or acceptance while it is set. A reorg can restore
-settlement. When recovery is complete and foreclosure is also finalized, the
+The node reads foreclosure at the Hero's head on a dispute tick that has a
+claim, staging or acceptance to send, and sends none while it is set. A reorg
+can restore settlement. When recovery is complete and foreclosure is also finalized, the
 node exits 30: complete recovery already means the dispute tree finished at a
 finalized head. A restart resumes defense and recovery, or exits on its first
 tick once nothing remains owed. Foreclosure is not settlement, so the epoch

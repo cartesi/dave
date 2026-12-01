@@ -352,11 +352,12 @@ impl EpochManager {
         tick.into_request().into_iter().chain(step).collect()
     }
 
-    /// Plans the one call the node owes DaveConsensus this tick: none under
-    /// foreclosure, which the consensus refuses on every call; else a
-    /// sentry claim while one is owed; else, after the node's own win,
-    /// staging the result, then accepting it once every sentry agrees or
-    /// the claim staging period elapses. Each step is guarded and
+    /// Plans the one call the node owes DaveConsensus this tick: a sentry
+    /// claim while one is owed; else, after the node's own win, staging the
+    /// result, then accepting it once every sentry agrees or the claim staging
+    /// period elapses; and none under foreclosure, which the consensus
+    /// refuses on every call but not on its views, so it is read only to veto
+    /// a step. Each step is guarded and
     /// idempotent; its content derives from finalized ingestion while the
     /// whether-still-needed guards read `head`, where the Hero observed the
     /// dispute. That is this tick's latest, so a step mined in an earlier
@@ -372,6 +373,29 @@ impl EpochManager {
         result: Option<HeroTerminal>,
         head: ChainHead,
     ) -> Result<Option<LaneRequest>> {
+        let step = 'step: {
+            // After a lost root the claim is the dissent a guardian reads.
+            if let Some(step) = self
+                .plan_sentry_claim(dave_consensus, epoch_number, settlement, head)
+                .await?
+            {
+                break 'step Some(step);
+            }
+            if result != Some(HeroTerminal::Won) {
+                break 'step None;
+            }
+            if let Some(step) = self
+                .plan_stage_tournament_result(dave_consensus, epoch_number, settlement, head)
+                .await?
+            {
+                break 'step Some(step);
+            }
+            self.plan_accept_tournament_result(dave_consensus, epoch_number, settlement, head)
+                .await?
+        };
+        let Some(step) = step else {
+            return Ok(None);
+        };
         let foreclosed = cartesi_rollups_contracts::i_application::IApplication::new(
             self.application,
             dave_consensus.provider().clone(),
@@ -380,27 +404,7 @@ impl EpochManager {
         .block(head.block_id())
         .call()
         .await?;
-        if foreclosed {
-            return Ok(None);
-        }
-        // After a lost root the claim is the dissent a guardian reads.
-        if let Some(step) = self
-            .plan_sentry_claim(dave_consensus, epoch_number, settlement, head)
-            .await?
-        {
-            return Ok(Some(step));
-        }
-        if result != Some(HeroTerminal::Won) {
-            return Ok(None);
-        }
-        if let Some(step) = self
-            .plan_stage_tournament_result(dave_consensus, epoch_number, settlement, head)
-            .await?
-        {
-            return Ok(Some(step));
-        }
-        self.plan_accept_tournament_result(dave_consensus, epoch_number, settlement, head)
-            .await
+        Ok((!foreclosed).then_some(step))
     }
 
     /// A sentry claims the post-epoch state it computed itself -
@@ -1096,6 +1100,7 @@ mod tests {
         // A sentry that already claimed stages the result.
         push_claim_views(&rpc, 1, true);
         push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(false));
+        push_call::<IApplication::isForeclosedCall>(&rpc, &false);
         let (label, _) = manager
             .plan_consensus_step(
                 &consensus,
@@ -1112,13 +1117,13 @@ mod tests {
         // Staged past its period, a sentry that has not voted still claims
         // first; once it has, nobody stages again and the result is accepted.
         for (claimed, verb) in [(false, CLAIM), (true, "acceptStagedTournamentResult")] {
-            push_call::<IApplication::isForeclosedCall>(&rpc, &false);
             push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
             push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &claimed);
             if claimed {
                 push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(true));
             }
             push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
+            push_call::<IApplication::isForeclosedCall>(&rpc, &false);
             let (label, _) = manager
                 .plan_consensus_step(
                     &consensus,
@@ -1259,10 +1264,10 @@ mod tests {
     }
 
     /// The views behind a claim before the root has its winner, in the
-    /// order they are read: foreclosure, the signer's slot, whether it has
-    /// claimed, and for a claim still owed the current epoch.
+    /// order they are read: the signer's slot, whether it has claimed, and
+    /// for a claim still owed the current epoch, then foreclosure, which
+    /// vetoes that claim.
     fn push_claim_views(rpc: &Asserter, sentry: u64, claimed: bool) {
-        push_call::<IApplication::isForeclosedCall>(rpc, &false);
         push_call::<DaveConsensus::getSentryIdCall>(rpc, &U256::from(sentry));
         if sentry == 0 {
             return;
@@ -1270,6 +1275,7 @@ mod tests {
         push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(rpc, &claimed);
         if !claimed {
             push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(rpc, &nothing_staged());
+            push_call::<IApplication::isForeclosedCall>(rpc, &false);
         }
     }
 
@@ -1352,8 +1358,8 @@ mod tests {
         assert!(rpc.read_q().is_empty());
     }
 
-    /// The consensus refuses every call under foreclosure, so none is
-    /// planned, before the dispute's result or after the node's win; the
+    /// The consensus refuses every call under foreclosure, so an owed claim is
+    /// vetoed, before the dispute's result or after the node's win; the
     /// dispute's move still goes.
     #[tokio::test]
     async fn foreclosure_plans_no_consensus_step_and_keeps_the_dispute_move() {
@@ -1361,14 +1367,23 @@ mod tests {
         let settlement = storage.settlement_info(0).unwrap().unwrap();
         let (mut manager, chain, rpc) = manager(dir.path());
         let consensus = DaveConsensus::new(manager.consensus, chain.provider().clone());
+        let push_foreclosed_claim = || {
+            push_call::<DaveConsensus::getSentryIdCall>(&rpc, &U256::from(1));
+            push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
+            push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(
+                &rpc,
+                &nothing_staged(),
+            );
+            push_call::<IApplication::isForeclosedCall>(&rpc, &true);
+        };
 
-        push_call::<IApplication::isForeclosedCall>(&rpc, &true);
+        push_foreclosed_claim();
         let wave = manager
             .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
             .await;
         assert_eq!(wave, vec![dispute_move()]);
 
-        push_call::<IApplication::isForeclosedCall>(&rpc, &true);
+        push_foreclosed_claim();
         let won = HeroTick::new(Some(HeroTerminal::Won), won_at(), None);
         let wave = manager
             .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, won)

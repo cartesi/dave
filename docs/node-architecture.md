@@ -258,7 +258,8 @@ notes list each status and the supervisor policy. A panic exits 101 and is
 restarted, since a restart cannot make an invariant violation worse and may
 clear a nondeterministic one while a clock runs. The sequencer aborts on its
 panics instead, because its diagnosed faults cannot heal. Every failed exit
-but a usage error (exit 2, which clap prints to stderr) logs its cause at ERROR, panics included (a panic hook).
+but a usage error (exit 2, which clap prints to stderr) logs its cause at
+ERROR, panics included (a panic hook).
 
 Log levels carry that split. ERROR means an operator must act: a lost or
 winnerless dispute (a loss names its case: elimination, another class's child
@@ -753,9 +754,10 @@ acceptance still follow only the node's own win.
 The claim is planned from each tick's views alone: nothing read at the latest
 head is kept for a later tick. A claim whose block a reorg left behind is
 planned again on the tick that no longer sees it, and a slot rotated to the
-signer mid-epoch votes on the next tick. Every tick of a dispute reads
-foreclosure first, since the consensus refuses every call under it, then the
-signer's slot and, for a sentry, its claim. A mark that skipped these reads
+signer mid-epoch votes on the next tick. Every tick of a dispute reads the
+signer's slot and, for a sentry, its claim; foreclosure is read only when
+that leaves a step to send, which it vetoes, since the consensus refuses
+every call under it but none of its views. A mark that skipped these reads
 once the claim was seen would keep a latest-head fact as if it were final: a
 claim dropped by a reorg would leave a healthy sentry silent until the
 root's winner, the one thing the early claim is for.
