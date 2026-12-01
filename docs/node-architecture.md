@@ -755,24 +755,24 @@ epoch even if another participant has already settled it.
 A sentry's claim does not wait for the root's winner. Cast early, it is a
 sign of life: each sentry node shows on chain, soon after the seal, that it
 is up, so a dead node whose join is not the one on chain (a second node
-behind the first joiner) is noticed while it can still be repaired. Before,
-that sign came only once the root had its winner, at its closure at the
-earliest. The state is not the point, since a node that joins already
-publishes it from the same signer in `CommitmentJoined`; nor is settlement,
-whose steps do not move. `submitSentryClaim` checks its caller, the epoch
-number, an earlier claim and foreclosure, and the node has the state it
-claims once the epoch's settlement material exists. So the claim is planned
-from that tick, on every tick until it is on chain, whatever the dispute's
-state; staging and acceptance still follow only the node's own win.
+behind the first joiner) is noticed while it can still be repaired, not only
+once the root has its winner, at its closure at the earliest. The state is
+not the point, since a node that joins already publishes it from the same
+signer in `CommitmentJoined`; nor is settlement, whose steps do not move.
+`submitSentryClaim` checks its caller, the epoch number, an earlier claim
+and foreclosure, and the node has the state it claims once the epoch's
+settlement material exists. So the claim is planned from that tick, on every
+tick until it is on chain, whatever the dispute's state; staging and
+acceptance still follow only the node's own win.
 The claim is planned from each tick's views alone: nothing read at the latest
 head is kept for a later tick. A claim whose block a reorg left behind is
 planned again on the tick that no longer sees it, and a slot rotated to the
 signer mid-epoch votes on the next tick. Every tick of a dispute reads
 foreclosure first, since the consensus refuses every call under it, then the
 signer's slot and, for a sentry, its claim. A mark that skipped these reads
-once the claim was seen was built first and removed: it kept a latest-head
-fact as if it were final, so a claim dropped by a reorg left a healthy
-sentry silent until the root's winner, the one thing the early claim is for.
+once the claim was seen would keep a latest-head fact as if it were final: a
+claim dropped by a reorg would leave a healthy sentry silent until the
+root's winner, the one thing the early claim is for.
 A read that fails before the dispute has its result costs the tick its
 claim: it logs a warning and counts as no stall, and the dispute's move
 still goes out on that tick. After the result the consensus step is all the
@@ -783,48 +783,18 @@ tick, since a batch is sent once it is whole.
 The defense comes first and the claim yields, so the claim follows the
 Hero's request in the batch. A batch's order is the order of its nonces, of
 the pool's admission against one balance, and of the lane's own work on each
-call (estimate, sign, send). The first call therefore depends on nothing
-behind it: a claim that is refused, reverts or is held costs the dispute's
-call of its batch nothing. Across ticks the lane treats a claim as it does a
-refund (below). One sent on an earlier tick and still pending has the nonce
-a new move needs; the move is turned down as a replacement and waits for the
-claim's inclusion. The wait is not always that one inclusion and a polling
-interval. A refused head does not stop the rest of the batch, so the lane
-sends the claim again behind the move, at the next nonce, and that copy
-reverts once the first lands. On a public pool it costs a reverted claim's
-gas, and one more refusal of the move if the copy is mined a block after the
-first. Behind a revert-protecting relay the copy can no longer succeed and
-holds the nonce the move needs next: one more way to the stall of
-runbooks/submit-relay.md. A pending refund does all of this today, and none
-of it is built against. It takes a claim still pending on the tick a move
-comes due. A node that joins sends the claim in the join's batch, and the
-two usually mine together, before any later move exists; they are separate
-transactions, though, and a block that takes the join alone leaves the
-joiner where a node that claimed alone is.
-
-The claim first in the batch was weighed against this. It turns that
-refusal into an admission, since a pool admits a new call behind a pending
-one and mines the two together. But it puts the dispute's call behind a
-call with no deadline on every epoch. A pool short of the whole batch would
-admit the claim, about 0.73M gas of reserve, and refuse the bond-carrying
-join until the claim mined. And behind a revert-protecting relay a claim
-overtaken by foreclosure or a rotation of its slot, between its send and its
-inclusion, would hold the join for the relay's hold. A bounded wait of a
-later move is the smaller price. What would reopen the order: claims found
-pending across ticks often enough for that wait to cost real time, or a
-purpose for the claim under which it should not yield.
-
-The copy could be removed in the lane: a call refused as a replacement
-would end its batch, costing what follows it, none of which has a deadline,
-a tick at most. It was weighed and left. On a public pool it saves a
-reverted claim or refund, rarely. Behind a relay the copy is one more
-transaction that can no longer succeed, as is the send of every honest node
-that loses a race for a step, and the relay's third requirement bounds them
-all (runbooks/submit-relay.md). Holding back the claim alone was not
-pursued: a refund is a call of the same kind in the same place, and the
-lane would have to be told which is which. What would reopen it: a relay in
-use that refuses a different transaction at a nonce it holds and frees it
-only near G.
+call (estimate, sign, send), so a claim that is refused, fails its estimate
+or is held costs the dispute's call of its batch nothing. Across ticks a
+claim still pending can hold a later move's nonce, as any call with no
+deadline can (the lane, below); sent in the join's batch, it usually mines
+with the join, before any later move exists. The claim first would turn that
+wait into an admission, but would put the dispute's call behind a call with
+no deadline on every epoch: a pool short of the batch would admit the claim
+and refuse the bond-carrying join, and a relay would hold the join behind a
+claim that can no longer succeed. A bounded wait of a later move is the
+smaller price. What would reopen the order: claims found pending across
+ticks often enough for that wait to cost real time, or a purpose for the
+claim under which it should not yield.
 
 The node deliberately finishes its refunds before participating in the next
 epoch. Other participants can advance the chain meanwhile. Operation accepts
@@ -925,26 +895,42 @@ for a tick. A full pool or a minimum tip (a bare "transaction underpriced")
 takes the same retry with a warning, and logs an error when the retry is
 refused too.
 
+A call with no deadline, a sentry claim or a refund, follows the dispute's
+call only within its own batch. Still pending from an earlier tick, it holds
+the nonce the next move needs: the move is turned down as a replacement and
+waits for that call's inclusion, and since a refused head does not stop the
+batch, the lane sends the pending call again behind the move, as a copy that
+reverts once the first lands. On a public pool that costs an inclusion and a
+polling interval, a reverted call's gas, and one more refusal of the move if
+the copy mines a block after the first; behind a relay, the relay's hold
+(below). Nothing is built against it: ending a batch at a call refused as a
+replacement would drop the copy, which saves a rare reverted call on a public
+pool and, behind a relay, one more doomed send among those every lost race
+makes. What would reopen it: such waits seen often enough to cost real time,
+or a relay in use that refuses a different transaction at a nonce it holds
+and frees it only near G.
+
 Behind a revert-protecting relay, waiting out does not hold for a pending
 transaction that can no longer succeed: the relay never includes it, so it
 holds its nonce until the relay admits another transaction at that nonce,
 which the next tick's re-sign then is, or drops the held one. No relay
 documents the first, and Flashbots Protect documents the second after 25
-blocks by default; runbooks/submit-relay.md measures both. A sentry claim
-can become such a transaction between its send and its inclusion, by
-foreclosure or its slot rotated away, and then holds the next move's nonce
-(runbooks/submit-relay.md, When a relay misbehaves). A race between
-honest nodes never holds its winner: the winner's nonce advanced, so it
-defends the next step while the losers wait. The commitment waits only when
-every honest transaction for a step is doomed at once: by an adversary's
-copy, timed blind into the send-to-inclusion window the relay hides, or by the
-opponent's expiry overtaking a leaf proof, whose fallback timeout claim then
-queues behind it (todo.md, the timeout-claim item). Each such occurrence lands
-the next action up to the hold R later, about R + one polling interval +
-inclusion - G beyond G, drawn from C: about 40 s with Flashbots' default 25
-blocks. The draw is bounded by R and documented rather than engineered away,
-so the lane stays stateless: a relay that frees a held nonce well within G
-draws nothing, and one whose hold has no bound does not qualify.
+blocks by default; runbooks/submit-relay.md measures both. A pending call
+with no deadline (above) can become such a transaction between its send and
+its inclusion, a claim by foreclosure or its slot rotated away, and then
+holds the next move's nonce (runbooks/submit-relay.md, When a relay
+misbehaves). A race between honest nodes never holds its winner: the
+winner's nonce advanced, so it defends the next step while the losers wait.
+The commitment waits only when every honest transaction for a step is doomed
+at once: by an adversary's copy, timed blind into the send-to-inclusion
+window the relay hides, or by the opponent's expiry overtaking a leaf proof,
+whose fallback timeout claim then queues behind it (todo.md, the
+timeout-claim item). Each such occurrence lands the next action up to the
+hold R later, about R + one polling interval + inclusion - G beyond G, drawn
+from C: about 40 s with Flashbots' default 25 blocks. The draw is bounded by
+R and documented rather than engineered away, so the lane stays stateless: a
+relay that frees a held nonce well within G draws nothing, and one whose hold
+has no bound does not qualify.
 
 The signer must be exclusive to one node instance. A pool admits a batch only
 while the balance covers every gas limit at its max fee plus its value, join
