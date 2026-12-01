@@ -11,11 +11,8 @@
 //! leaf): post-feed states have no meta-cycle coordinate and are
 //! never stored. Under the (epoch, input) map sits a content-
 //! addressed store (directories named by machine root hash, so a row's
-//! hash is its path), which is what makes registration idempotent:
-//! identical states dedup,
-//! store races are benign, and a recomputation that disagrees with
-//! its row fails loudly (write-once cell semantics, checked by
-//! insert_snapshot_in).
+//! hash is its path): identical states dedup, and store races are
+//! benign.
 //!
 //! A row names a present directory whose machine hashes to the row.
 //! Anything else is local damage, reported and never healed: a load
@@ -164,9 +161,6 @@ impl Storage {
 
     /// Registers the published machine `state_hash` names as the boundary
     /// before `input_number` of `epoch_number`, in its own transaction.
-    /// Idempotent by the write-once cell: an identical registration
-    /// absorbs, a disagreeing hash panics. Callers never check before
-    /// writing.
     pub fn insert_boundary(
         &mut self,
         epoch_number: u64,
@@ -346,38 +340,27 @@ pub(super) fn snapshot_hash_in(
 // Row registration (transaction-level, for the writer roles)
 //
 
-/// Indexes a published machine as a boundary: the write-once cell. An
-/// identical replay absorbs; a disagreeing hash is nondeterminism and
-/// panics, since the tick loops retry an error forever.
+/// Indexes a published machine as a boundary. Each coordinate has one
+/// writer that reaches it once (the seed, a batch, a roll, or a crossing,
+/// which publishes only past the nearest row), so a second write is local
+/// damage and fails as a constraint error.
 pub(super) fn insert_snapshot_in(
     tx: &Transaction,
     epoch_number: u64,
     input_number: u64,
     state_hash: &Hash,
 ) -> Result<()> {
-    let inserted = tx
-        .prepare_cached(
-            r#"
+    tx.prepare_cached(
+        r#"
         INSERT INTO epoch_snapshot_info(epoch_number, input_number, state_hash)
         VALUES(?1, ?2, ?3)
-        ON CONFLICT(epoch_number, input_number) DO NOTHING
         "#,
-        )?
-        .execute(params![
-            u64_to_i64(epoch_number),
-            u64_to_i64(input_number),
-            state_hash
-        ])?;
-
-    if inserted == 0 {
-        let stored = snapshot_hash_in(tx, epoch_number, input_number)?
-            .expect("conflicting boundary row exists by the conflict clause");
-        assert_eq!(
-            stored, *state_hash,
-            "snapshot boundary (epoch {epoch_number}, input {input_number}) disagrees with \
-             its stored row: nondeterminism or corruption"
-        );
-    }
+    )?
+    .execute(params![
+        u64_to_i64(epoch_number),
+        u64_to_i64(input_number),
+        state_hash
+    ])?;
     Ok(())
 }
 
@@ -450,27 +433,6 @@ mod tests {
         assert!(s.snapshot_dir(99, 99).unwrap().is_none());
         assert_eq!(s.snapshot_hash(42, 2).unwrap().unwrap(), [1u8; 32]);
         assert!(s.snapshot_hash(99, 99).unwrap().is_none());
-    }
-
-    /// Idempotence: an identical registration absorbs.
-    #[test]
-    fn insert_boundary_absorbs_identical() {
-        let (_handle, mut s) = setup_storage();
-
-        s.insert_boundary(7, 3, &[5u8; 32]).unwrap();
-        s.insert_boundary(7, 3, &[5u8; 32]).unwrap();
-    }
-
-    /// A disagreeing hash for the same boundary is nondeterminism:
-    /// the write-once cell PANICS (the tick loops retry errors
-    /// forever; only a panic reaches the node's loud exit).
-    #[test]
-    #[should_panic(expected = "disagrees with its stored row")]
-    fn insert_boundary_disagreement_panics() {
-        let (_handle, mut s) = setup_storage();
-
-        s.insert_boundary(7, 3, &[5u8; 32]).unwrap();
-        let _ = s.insert_boundary(7, 3, &[6u8; 32]);
     }
 
     /// The floor query answers the nearest boundary at or before the

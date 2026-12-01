@@ -174,10 +174,7 @@ pub(super) fn last_input_in(tx: &Transaction) -> Result<Option<InputId>> {
         .optional()?)
 }
 
-pub(super) fn settlement_info_in(
-    tx: &Transaction,
-    epoch_number: u64,
-) -> Result<Option<Settlement>> {
+fn settlement_info_in(tx: &Transaction, epoch_number: u64) -> Result<Option<Settlement>> {
     let mut stmt = tx.prepare_cached(
         r#"
             SELECT computation_hash, final_state,
