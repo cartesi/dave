@@ -31,6 +31,10 @@ contract DaveAppFactory is IDaveAppFactory {
         TOURNAMENT_FACTORY = tournamentFactory;
     }
 
+    function getTournamentFactory() external view override returns (ITournamentFactory) {
+        return TOURNAMENT_FACTORY;
+    }
+
     function newDaveApp(
         bytes32 templateHash,
         uint256 claimStagingPeriod,
