@@ -12,7 +12,8 @@ carry no backlog (reviews/README.md).
   changed); the per-input compute contract
   and the worst-case leaf proof plus fallback latency (CF-01, one shared
   `G` for both landings) follow from it, and re-measure the heaviest
-  instruction's usteps while there. Time one root response and one leaf
+  instruction's usteps and rerun `just measure-node-vs-emulator` (last run
+  on v0.22) while there. Time one root response and one leaf
   build while a runner batch of stress inputs runs (the two share cores with
   no priority), and count one re-preparation of a leaf proof still pending
   at the next tick in the fallback latency. Measure on Linux XFS on a cloud
