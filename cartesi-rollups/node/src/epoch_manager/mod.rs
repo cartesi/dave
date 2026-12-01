@@ -1094,9 +1094,7 @@ mod tests {
         let sentry = U256::from(1);
 
         // A sentry that already claimed stages the result.
-        push_call::<IApplication::isForeclosedCall>(&rpc, &false);
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &true);
+        push_claim_views(&rpc, 1, true);
         push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(false));
         let (label, _) = manager
             .plan_consensus_step(
