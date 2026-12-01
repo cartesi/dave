@@ -16,44 +16,6 @@ use log::Level;
 /// advance-batch size: one commit per gap worth of inputs.
 pub const DEFAULT_SNAPSHOT_GAP_INPUTS: u64 = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlanAction {
-    Idle,
-    Advance,
-    Roll,
-}
-
-fn plan_action(plan: &AdvancePlan, gap: u64) -> PlanAction {
-    assert!(gap >= 1, "snapshot gap must be positive");
-    assert!(
-        plan.boundary_input <= plan.input_count,
-        "advance plan boundary outruns its input count"
-    );
-    let available = plan.input_count - plan.boundary_input;
-    let scheduled = if plan.sealed || available >= gap {
-        available.min(gap)
-    } else {
-        0
-    };
-    assert_eq!(
-        plan.inputs.len() as u64,
-        scheduled,
-        "advance plan must carry one contiguous gap at most"
-    );
-
-    if plan.sealed {
-        if plan.inputs.is_empty() {
-            PlanAction::Roll
-        } else {
-            PlanAction::Advance
-        }
-    } else if plan.inputs.len() as u64 == gap {
-        PlanAction::Advance
-    } else {
-        PlanAction::Idle
-    }
-}
-
 pub struct MachineRunner {
     storage: Storage,
     snapshot_gap_inputs: u64,
@@ -153,26 +115,26 @@ impl MachineRunner {
             if self.shutdown.is_requested() {
                 return Ok(());
             }
+            // The plan carries inputs only for a ready batch: a full gap of
+            // an open epoch, or a sealed epoch's remainder.
             let plan = self.storage.advance_plan(self.snapshot_gap_inputs)?;
-            match plan_action(&plan, self.snapshot_gap_inputs) {
-                PlanAction::Idle => return Ok(()),
-                PlanAction::Advance => {
-                    if !plan.sealed || plan.settled {
-                        ensure_free_space(&self.storage)?;
-                    }
-                    if !self.advance(plan)? {
-                        return Ok(());
-                    }
-                    // Progress within a long catch-up tick restarts the
-                    // paging clock, not only a whole successful tick.
-                    self.failing.cleared();
+            if !plan.inputs.is_empty() {
+                if !plan.sealed || plan.settled {
+                    ensure_free_space(&self.storage)?;
                 }
-                PlanAction::Roll => {
-                    let epoch = plan.epoch;
-                    self.storage.roll_epoch()?;
-                    self.failing.cleared();
-                    log::info!("started new epoch {}", epoch + 1);
+                if !self.advance(plan)? {
+                    return Ok(());
                 }
+                // Progress within a long catch-up tick restarts the
+                // paging clock, not only a whole successful tick.
+                self.failing.cleared();
+            } else if plan.sealed {
+                let epoch = plan.epoch;
+                self.storage.roll_epoch()?;
+                self.failing.cleared();
+                log::info!("started new epoch {}", epoch + 1);
+            } else {
+                return Ok(());
             }
         }
     }
@@ -289,33 +251,6 @@ mod tests {
     use crate::storage::{Epoch, Input, InputId};
     use alloy::primitives::Address;
 
-    fn plan(boundary: u64, input_count: u64, sealed: bool) -> AdvancePlan {
-        let available = input_count - boundary;
-        let scheduled = if sealed || available >= 3 {
-            available.min(3)
-        } else {
-            0
-        };
-        let inputs = (0..scheduled)
-            .map(|offset| Input {
-                id: InputId {
-                    epoch_number: 7,
-                    input_index_in_epoch: boundary + offset,
-                },
-                data: vec![offset as u8],
-            })
-            .collect();
-        AdvancePlan {
-            epoch: 7,
-            boundary_input: boundary,
-            input_count,
-            sealed,
-            settled: false,
-            inputs,
-            boundary_hash: [0; 32],
-        }
-    }
-
     #[test]
     fn only_the_first_halting_input_transitions_from_awaiting_to_terminal() {
         use crate::{
@@ -370,18 +305,6 @@ mod tests {
         let mut later = MachineStf::resume(&path, Hashing::Sampled).unwrap();
         assert!(!after.yielded().unwrap());
         assert!(later.terminal().unwrap());
-    }
-
-    #[test]
-    fn gap_three_scheduling_waits_for_open_tail_and_drains_sealed_remainder() {
-        assert_eq!(plan_action(&plan(0, 0, false), 3), PlanAction::Idle);
-        assert_eq!(plan_action(&plan(0, 2, false), 3), PlanAction::Idle);
-        assert_eq!(plan_action(&plan(0, 3, false), 3), PlanAction::Advance);
-        assert_eq!(plan_action(&plan(3, 5, false), 3), PlanAction::Idle);
-
-        assert_eq!(plan_action(&plan(3, 5, true), 3), PlanAction::Advance);
-        assert_eq!(plan_action(&plan(5, 5, true), 3), PlanAction::Roll);
-        assert_eq!(plan_action(&plan(3, 9, true), 3), PlanAction::Advance);
     }
 
     #[test]
