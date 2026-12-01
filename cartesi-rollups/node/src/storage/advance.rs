@@ -970,16 +970,18 @@ mod tests {
         let published = s.snapshot_dir(0, 3).unwrap().unwrap();
         let mut published = Machine::load(&published, &RuntimeConfig::quiet_console()).unwrap();
         assert_eq!(ram_head(&mut published), [0x11, pristine[1], 0x22]);
-        assert_eq!(
-            s.window_root_count(
-                0,
-                rollups_machine::test_run_stride(),
-                rollups_machine::window_height(rollups_machine::test_run_stride()),
-                3
-            )
-            .unwrap(),
-            3
-        );
+        assert!(window_roots(&s, 3).iter().all(Option::is_some));
+    }
+
+    /// Epoch 0's window-root rows at the test stride, window by window.
+    fn window_roots(s: &Storage, windows: u64) -> Vec<Option<Digest>> {
+        let stride = rollups_machine::test_run_stride();
+        (0..windows)
+            .map(|window| {
+                s.quartet_node(&rollups_machine::window_root_quartet(stride, 0, window))
+                    .unwrap()
+            })
+            .collect()
     }
 
     fn staging_leftovers(s: &Storage) -> Vec<String> {
@@ -1124,11 +1126,6 @@ mod tests {
             .root_hash();
             let quartet = rollups_machine::window_root_quartet(stride, 0, 0);
             assert_eq!(s.quartet_node(&quartet).unwrap(), Some(expected));
-            assert_eq!(
-                s.window_root_count(0, stride, rollups_machine::window_height(stride), 1)
-                    .unwrap(),
-                1
-            );
         }
     }
 
@@ -1553,14 +1550,8 @@ mod tests {
             "the failed commit must not move the resume point"
         );
         assert_eq!(
-            s.window_root_count(
-                0,
-                rollups_machine::test_run_stride(),
-                rollups_machine::window_height(rollups_machine::test_run_stride()),
-                3
-            )
-            .unwrap(),
-            0,
+            window_roots(&s, 3),
+            [None; 3],
             "the failed commit must not leave window-root rows"
         );
 
