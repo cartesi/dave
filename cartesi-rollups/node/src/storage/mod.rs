@@ -11,7 +11,7 @@
 //! machine runner's, `dispute` the hero's, `completion` the epoch manager's;
 //! `queries` is the
 //! role-free read surface; `sql` holds the DDL and its discipline
-//! tests. Every table belongs to one of four mutation classes -
+//! test. Every table belongs to one of four mutation classes -
 //! append-only log, write-once cell, monotonic watermark, prunable
 //! derived store - and its writer here keeps it: logs check their
 //! sequence, write-once rows have one writer per coordinate (the quartet
