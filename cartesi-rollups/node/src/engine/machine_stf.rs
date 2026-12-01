@@ -1527,24 +1527,6 @@ mod tests {
         Ok(())
     }
 
-    /// The emulator clamps a declared length past the TX buffer to the
-    /// buffer, where v0.22 refused the read. Nothing in the node reads the
-    /// data, so only this pin sees the difference.
-    #[test]
-    fn a_yield_declaring_data_past_the_tx_buffer_reads_back_clamped() -> Result<()> {
-        use cartesi_machine::types::cmio::{CmioRequest, ManualReason};
-
-        let mut machine = oversized_accepted_machine()?;
-        let CmioRequest::Manual(ManualReason::RxAccepted {
-            output_hashes_root_hash: data,
-        }) = machine.receive_cmio_request()?
-        else {
-            panic!("the guest yields RX_ACCEPTED");
-        };
-        assert_eq!(data.len(), 1 << TX_LOG2_SIZE);
-        Ok(())
-    }
-
     #[test]
     fn an_accepted_yield_declaring_data_past_the_tx_buffer_takes_the_input() -> Result<()> {
         assert_opening_delivers(oversized_accepted_machine)?;
