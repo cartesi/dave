@@ -414,20 +414,22 @@ inputs of overhead plus work; disk is bounded by the runner's throughput,
 and on XFS the link limit never binds (at a low gap that bound is the
 cheapest wall: dimensioning.md, per-input contract).
 
-The runner's newest registered boundary - its durable cursor - is strict state,
-not a best-effort cache. If its path has vanished or cannot be inspected as a
-directory, or if its loaded root cannot be verified against the database row,
-the node panics instead of laundering the invariant violation through the
-polling retry loop. Normal filesystem-first publication cannot create that
-state; it indicates a node bug, external mutation, or an underlying storage
-failure.
-Dispute positioning treats a boundary whose loaded root differs from its row
-the same way, as corrupt local state to rebuild. It cannot skip it: the
+A boundary row names a present directory whose machine hashes to the row.
+Filesystem-first publication and GC after commit establish that, and no
+supported operation removes a directory a row names. Anything else is local
+damage (external mutation, a storage failure or a node bug): the node
+reports it and never heals it, and the remedy is to rebuild the data
+directory. Where the damage would be silent, a check stops the node: the
+runner's cursor and every boundary dispute positioning loads are verified
+against their rows' roots, and a mismatch panics, since computing on would
+start from a wrong state. Positioning cannot skip a torn boundary either: the
 crossing would re-adopt the torn directory by its name, and a dispute ruler
 cannot replay from an earlier boundary instead, since it feeds only the window
-it was positioned at, whose stored boundary is its revert checkpoint. A boundary
-whose directory vanished is different: positioning falls back to an earlier
-one and crosses from there, publishing only the disputed input's boundary.
+it was positioned at, whose stored boundary is its revert checkpoint. A
+vanished directory is loud by itself: the load or clone that reaches it fails
+with the emulator's error naming the path, which takes the ordinary error path
+and pages after G like any failure that persists. No check runs ahead of
+that use, and positioning does not fall back to an earlier boundary.
 
 Publication adopts an existing content-addressed directory without rehashing
 it. Every directory this process published was root-verified and synced
@@ -501,11 +503,7 @@ Equal machine states occur only on contiguous runs of boundaries: a rejected
 input restores its pre-input root, a terminal machine is a fixed point, the
 delivery at the budget edge or to a halted machine changes the state once and
 leaves it terminal, and mcycle otherwise grows. So a run from `e` to a swept
-row passes through a kept start. A dispute boundary whose directory vanished
-anyway (only external deletion does that) is skipped by positioning, which
-crosses from an earlier one and republishes it only when it is the disputed
-input's boundary, unless it vanishes between that lookup and the crossing's
-checkout, which panics. Revisit this if GC may ever sweep rows
+row passes through a kept start. Revisit this if GC may ever sweep rows
 of a live epoch, or a second publisher thread appears.
 
 The runner loads the epoch's final boundary, its root verified against the
