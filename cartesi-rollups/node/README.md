@@ -368,10 +368,9 @@ Options:
   loops and on every ERROR line. Exit 0 is a requested stop. Startup exits 1
   when an endpoint does not answer, so a node that starts before its RPC
   (after a reboot) fails fast, and a supervisor that gives up leaves it down
-  while clocks run. With
-  systemd, the start limit belongs in `[Unit]` and the restart policy in
-  `[Service]`; the default start limit stops the unit for good after five
-  failed starts in 10 seconds:
+  while clocks run. With systemd, the start limit belongs in `[Unit]` and
+  the restart policy in `[Service]`; the default start limit stops the unit
+  for good after five failed starts in 10 seconds:
 
   ```ini
   [Unit]
@@ -455,7 +454,9 @@ Options:
   CPUs on a 24-core host, QA measured the runner about 15 times slower on
   emulator v0.22, and that setting recovered it. The variable caps the
   machine's own thread setting (`concurrency.update_hash_tree` in its runtime
-  config), which the node leaves at its default and has no flag for.
+  config). The node has no flag for it and leaves it at its default, except
+  on the machines that hash after every step of a small-stride build, where
+  it sets one thread.
   Set `OMP_WAIT_POLICY=passive` there as well: on Linux the machine's idle
   hash-tree threads spin unless it is in the environment when the process
   starts. The machine's own CLI defaults it; the node's process does not.

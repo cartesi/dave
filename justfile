@@ -287,8 +287,8 @@ measure *ARGS: bind
       --machine test/programs/echo/machine-image \
       --out docs/measurements/measurements.md "$@"
 
-# time a cold leaf join and a deep proof against the emulator (runbook;
-# about an hour at the defaults, and TMPDIR should be the node's filesystem)
+# time a cold leaf join and a deep proof against the emulator (about an
+# hour at the defaults, and TMPDIR should be the node's filesystem)
 measure-node-vs-emulator *ARGS: bind
     ./script/machine-image-fingerprint.sh verify stress
     cargo run --release -p cartesi-sling-node --example measure -- \
