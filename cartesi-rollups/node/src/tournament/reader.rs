@@ -51,11 +51,19 @@ impl StateReader {
         &self.chain
     }
 
-    /// The in-memory finalized prefix used for join payloads and decisions.
+    #[cfg(test)]
     pub fn solid(&self) -> Option<(ChainHead, &Dispute)> {
         self.solid
             .as_ref()
             .map(|solid| (solid.head, &solid.dispute))
+    }
+
+    /// Whether the finalized prefix holds `tournament`: its creation is
+    /// final, so no reorg can put another clone at its address.
+    pub fn is_final(&self, tournament: Address) -> bool {
+        self.solid
+            .as_ref()
+            .is_some_and(|solid| solid.dispute.tournament(&tournament).is_some())
     }
 
     /// Drops Solid when a pinned phase or active-candidate read contradicts
@@ -1157,11 +1165,14 @@ mod tests {
         asserter.push_success(&first_root_logs);
         asserter.push_success(&Some(block(first_finalized, B256::repeat_byte(0x40))));
         warm.fetch_from_root(root).await.unwrap();
+        // The Hero joins only what the finalized prefix holds.
+        assert!(warm.is_final(root) && !warm.is_final(child));
         asserter.push_success(&Some(block(second_finalized, discovered.hash)));
         asserter.push_success(&second_root_logs);
         asserter.push_success(&child_logs);
         asserter.push_success(&Some(block(second_finalized, discovered.hash)));
         warm.fetch_from_root(root).await.unwrap();
+        assert!(warm.is_final(child));
         assert!(asserter.read_q().is_empty());
         // A provider whose finalized head lags Solid's keeps Solid, reading
         // no logs.

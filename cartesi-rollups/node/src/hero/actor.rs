@@ -180,48 +180,30 @@ impl Hero {
         let Observation {
             head: latest_head,
             foam,
-            standings: foam_standings,
-            context: foam_context,
+            standings,
+            context,
         } = self.observe().await?;
         let chain = self.reader.chain().clone();
-        let foam_decision = plan_hero(foam_context.snapshot());
+        let decision = plan_hero(context.snapshot());
 
-        // Joining commits to the epoch's computation. Latest may suppress a
-        // join that is already mined or no longer possible, but only Solid may
-        // supply its payload. All deadline-sensitive actions use Foam.
-        let (context, decision, action_head) = if matches!(
-            foam_decision,
-            HeroDecision::Act(HeroIntent::Join { .. })
-        ) {
-            let (solid_head, solid) = self
-                .reader
-                .solid()
-                .expect("fetch_from_root initializes Solid");
-            let solid_standings = read_standings(&chain, solid, solid_head).await?;
-            let solid_context = HeroContext::assemble(
-                &chain,
-                solid_head,
-                self.epoch,
-                &self.anchors,
-                solid,
-                &solid_standings,
-                &mut self.source,
-            )
-            .await?;
-            let solid_decision = plan_hero(solid_context.snapshot());
-            if solid_decision != foam_decision {
-                // Keep the lane empty while Solid catches up. A Foam cleanup
-                // here could still be pending when the finalized join is due.
-                debug!(
-                    "latest proposed {foam_decision:?}, which Solid does not support exactly; retry next tick"
-                );
-                report_slow_tick(started, "the join waits for finality");
-                return Ok(HeroTick::new(None, latest_head, None));
-            }
-            (solid_context, solid_decision, solid_head)
-        } else {
-            (foam_context, foam_decision, latest_head)
-        };
+        // A join locks a bond behind a computation, and the factory deploys
+        // clones from its nonce, so a reorg can put an orphan at an address
+        // read from latest: join only a tournament the finalized prefix
+        // holds. Foam's join there is the one Solid would plan, on three
+        // premises: Foam is a clone of Solid plus the tail, so the target
+        // keeps Solid's descriptor and the payload with it; a clone address
+        // cannot be re-created on forks that share the finalized prefix; and
+        // join eligibility, the joined state and the finished state only
+        // move one way. Reopen if a join's decision ever reads anything else.
+        if let HeroDecision::Act(HeroIntent::Join { tournament }) = decision
+            && !self.reader.is_final(tournament)
+        {
+            // Keep the lane empty meanwhile: a Foam cleanup could still be
+            // pending when the finalized join is due.
+            debug!("the join of {tournament} waits for its creation to finalize");
+            report_slow_tick(started, "the join waits for finality");
+            return Ok(HeroTick::new(None, latest_head, None));
+        }
 
         let mut result = None;
         let mut request = None;
@@ -231,9 +213,9 @@ impl Hero {
                 info!(
                     "prepared {intent:?} in {:.1?} (reads, builds and proving), observed at block {}",
                     started.elapsed(),
-                    action_head.number
+                    latest_head.number
                 );
-                request = Some(request_prepared(&chain, action, action_head).await?);
+                request = Some(request_prepared(&chain, action, latest_head).await?);
             }
             HeroDecision::Wait(reason) => {
                 if reason.missed() {
@@ -249,7 +231,7 @@ impl Hero {
                     debug!("Hero waits: {reason:?}");
                 }
                 report_slow_tick(started, format!("{reason:?}"));
-                request = self.gc_request(&foam, &foam_standings, latest_head.number)?;
+                request = self.gc_request(&foam, &standings, latest_head.number)?;
             }
             HeroDecision::Terminal(terminal) => {
                 // The epoch manager logs the result, once per tick.

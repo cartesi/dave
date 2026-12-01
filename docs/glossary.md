@@ -196,7 +196,7 @@ level. Terms marked (code) appear verbatim in identifiers.
   `hero/actor.rs`): the tournament reader's two views. Solid is the event
   fold through the finalized block, kept in memory between ticks; Foam is a
   disposable clone extended to the latest block for one tick's
-  deadline-sensitive actions. Joins take their payload from Solid.
+  deadline-sensitive actions. A join goes only to a tournament Solid holds.
 - CoW crossing (code: `Positioner::cross`): dispute positioning across whole
   inputs on copy-on-write clones of the runner's chain; a rejection resumes
   from the pre-input clone, and only the disputed input's boundary is stored
