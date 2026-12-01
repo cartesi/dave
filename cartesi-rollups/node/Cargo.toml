@@ -53,9 +53,3 @@ tempfile = "3"
 testcontainers-modules = { version = "0.13.0", default-features = false, features = [
     "localstack",
 ] }
-
-# A dev tool, not a shipped binary; test = true keeps its unit tests
-# (one pins the docs/measurements preambles) under cargo test.
-[[example]]
-name = "measure"
-test = true
