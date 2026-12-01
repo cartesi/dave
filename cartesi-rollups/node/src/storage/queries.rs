@@ -197,8 +197,7 @@ pub(super) fn settlement_info_in(
 }
 
 /// The schema pins every column's type and length, so a row that does not
-/// decode, or whose proof does not hold, is corruption: it panics, since
-/// the tick loops retry an error forever.
+/// decode is corruption.
 fn row_to_settlement(row: &Row<'_>, epoch_number: u64) -> rusqlite::Result<Settlement> {
     Ok(decode_settlement(row).unwrap_or_else(|error| {
         panic!(
@@ -216,7 +215,7 @@ fn decode_settlement(row: &Row<'_>) -> anyhow::Result<Settlement> {
             siblings: Proof::from_flattened(blob(index + 1)?)?,
         })
     };
-    let settlement = Settlement {
+    Ok(Settlement {
         computation_hash: blob_to_digest(blob(0)?)?,
         final_state: blob_to_hash(blob(1)?)?,
         machine_validity_proof: MachineValidityProof {
@@ -224,12 +223,7 @@ fn decode_settlement(row: &Row<'_>) -> anyhow::Result<Settlement> {
             htif_tohost_proof: leaf(4)?,
             tx_buffer_proof: leaf(6)?,
         },
-    };
-    super::rollups_machine::validate_machine_validity_proof(
-        settlement.final_state,
-        &settlement.machine_validity_proof,
-    )?;
-    Ok(settlement)
+    })
 }
 
 pub(super) fn unfinished_epoch_number_in(tx: &Transaction) -> Result<u64> {
@@ -341,34 +335,5 @@ mod tests {
             .unwrap();
 
         assert_eq!(storage.settlement_info(42).unwrap(), Some(settlement));
-    }
-
-    #[test]
-    #[should_panic(expected = "settlement for epoch 42 is invalid")]
-    fn same_length_settlement_corruption_is_not_retryable() {
-        let (_handle, mut storage) = setup_settlement_storage();
-        let settlement = test_settlement();
-        let proof = &settlement.machine_validity_proof;
-        let mut corrupted_siblings = proof.htif_tohost_proof.siblings.flatten();
-        corrupted_siblings[0] ^= 1;
-        storage
-            .connection
-            .execute(
-                RAW_SETTLEMENT_INSERT,
-                params![
-                    42,
-                    settlement.computation_hash.data(),
-                    settlement.final_state,
-                    proof.iflags_y_proof.data_block,
-                    proof.iflags_y_proof.siblings.flatten(),
-                    proof.htif_tohost_proof.data_block,
-                    corrupted_siblings,
-                    proof.tx_buffer_proof.data_block,
-                    proof.tx_buffer_proof.siblings.flatten(),
-                ],
-            )
-            .unwrap();
-
-        let _ = storage.settlement_info(42);
     }
 }

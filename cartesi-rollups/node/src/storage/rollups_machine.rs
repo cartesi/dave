@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use crate::engine::constants::LOG2_INPUT_WINDOW_SPAN;
-use crate::merkle::Digest;
 use crate::storage::{LeafProof, MACHINE_MEMORY_PROOF_SIBLING_COUNT, MachineValidityProof, Proof};
-use anyhow::ensure;
 use cartesi_machine::{
     cartesi_machine_sys::{
         CM_HTIF_CMD_MASK, CM_HTIF_CMD_SHIFT, CM_HTIF_DEV_MASK, CM_HTIF_DEV_SHIFT,
@@ -21,7 +19,7 @@ use cartesi_machine::{
     error::MachineResult,
     machine::Machine,
     stored::Volatile,
-    types::{Hash, memory_proof::Proof as MachineMemoryProof},
+    types::Hash,
 };
 
 const DATA_BLOCK_SIZE: u64 = 1 << HASH_TREE_LOG2_WORD_SIZE;
@@ -30,21 +28,6 @@ const _: () = assert!(
     MACHINE_MEMORY_PROOF_SIBLING_COUNT
         == (HASH_TREE_LOG2_ROOT_SIZE - HASH_TREE_LOG2_WORD_SIZE) as usize
 );
-
-fn machine_memory_root(target_address: u64, target_hash: Hash, siblings: &[Hash]) -> Hash {
-    let mut index = target_address >> HASH_TREE_LOG2_WORD_SIZE;
-    let mut node = Digest::new(target_hash);
-    for sibling in siblings {
-        let sibling = Digest::new(*sibling);
-        node = if index & 1 == 0 {
-            node.join(&sibling)
-        } else {
-            sibling.join(&node)
-        };
-        index >>= 1;
-    }
-    node.into()
-}
 
 fn data_block_word(data_block: &Hash, address: u64) -> u64 {
     let offset = (address & DATA_BLOCK_MASK) as usize;
@@ -61,53 +44,6 @@ fn validity_register_addresses() -> (u64, u64) {
     let htif_tohost = Machine::reg_address(CM_REG_HTIF_TOHOST)
         .unwrap_or_else(|error| panic!("Cartesi Machine has no HTIF tohost address: {error}"));
     (iflags_y, htif_tohost)
-}
-
-fn validate_leaf_root(
-    label: &str,
-    address: u64,
-    expected_root: Hash,
-    proof: &LeafProof,
-) -> anyhow::Result<()> {
-    let target_address = address & !DATA_BLOCK_MASK;
-    let target_hash: Hash = Digest::from_data(&proof.data_block).into();
-    ensure!(
-        machine_memory_root(target_address, target_hash, proof.siblings.inner()) == expected_root,
-        "{label} proof does not reconstruct the final machine state"
-    );
-    Ok(())
-}
-
-/// Verifies that the proof's leaves reconstruct the final state, the Merkle
-/// half of LibMachineValidityProof: a corruption tripwire wherever a proof
-/// is captured, stored or read. Whether the state can settle is
-/// [`MachineValidityProof::settles`].
-pub(super) fn validate_machine_validity_proof(
-    final_state: Hash,
-    proof: &MachineValidityProof,
-) -> anyhow::Result<()> {
-    let (iflags_y_address, htif_tohost_address) = validity_register_addresses();
-
-    validate_leaf_root(
-        "iflags_Y",
-        iflags_y_address,
-        final_state,
-        &proof.iflags_y_proof,
-    )?;
-    validate_leaf_root(
-        "HTIF tohost",
-        htif_tohost_address,
-        final_state,
-        &proof.htif_tohost_proof,
-    )?;
-    validate_leaf_root(
-        "CMIO tx buffer",
-        TX_START,
-        final_state,
-        &proof.tx_buffer_proof,
-    )?;
-
-    Ok(())
 }
 
 impl MachineValidityProof {
@@ -129,61 +65,10 @@ impl MachineValidityProof {
     }
 }
 
-fn validate_machine_memory_proof(
-    label: &str,
-    target_address: u64,
-    data_block: Hash,
-    expected_root: Hash,
-    proof: MachineMemoryProof,
-) -> LeafProof {
-    assert_eq!(
-        proof.target_address, target_address,
-        "invalid {label} machine memory proof target address"
-    );
-    assert_eq!(
-        proof.log2_target_size,
-        u64::from(HASH_TREE_LOG2_WORD_SIZE),
-        "invalid {label} machine memory proof target size"
-    );
-    assert_eq!(
-        proof.log2_root_size,
-        u64::from(HASH_TREE_LOG2_ROOT_SIZE),
-        "invalid {label} machine memory proof root size"
-    );
-    assert_eq!(
-        proof.sibling_hashes.len(),
-        MACHINE_MEMORY_PROOF_SIBLING_COUNT,
-        "invalid {label} machine memory proof sibling count"
-    );
-
-    let target_hash: Hash = Digest::from_data(&data_block).into();
-    assert_eq!(
-        proof.target_hash, target_hash,
-        "invalid {label} machine memory proof target hash"
-    );
-    assert_eq!(
-        proof.root_hash, expected_root,
-        "invalid {label} machine memory proof reported root"
-    );
-    assert_eq!(
-        machine_memory_root(target_address, target_hash, &proof.sibling_hashes),
-        expected_root,
-        "invalid {label} machine memory proof reconstructed root"
-    );
-
-    let siblings = Proof::new(proof.sibling_hashes)
-        .expect("machine memory proof sibling count was checked above");
-    LeafProof {
-        data_block,
-        siblings,
-    }
-}
-
 fn capture_machine_memory_proof(
     machine: &mut Machine,
     label: &str,
     address: u64,
-    expected_root: Hash,
 ) -> MachineResult<LeafProof> {
     let target_address = address & !DATA_BLOCK_MASK;
     let proof = machine.proof(
@@ -198,14 +83,13 @@ fn capture_machine_memory_proof(
             "invalid {label} machine memory proof data block: read returned {actual} bytes, expected {DATA_BLOCK_SIZE}"
         )
     });
+    let siblings = Proof::new(proof.sibling_hashes)
+        .expect("the emulator's word proof has the canonical height");
 
-    Ok(validate_machine_memory_proof(
-        label,
-        target_address,
+    Ok(LeafProof {
         data_block,
-        expected_root,
-        proof,
-    ))
+        siblings,
+    })
 }
 
 /// Level-0 leaves in one input window at the run stride (the pinned
@@ -316,8 +200,8 @@ impl RollupsMachine {
         self.next_input_index_in_epoch
     }
 
-    /// Captures the three data-block proofs consumed by DaveConsensus.
-    /// Every proof is checked against the same current machine root.
+    /// Captures the machine's root and the three data-block proofs that
+    /// DaveConsensus validates against it at staging.
     pub fn machine_validity_proof(&mut self) -> MachineResult<(Hash, MachineValidityProof)> {
         machine_validity_proof_for(self.inner())
     }
@@ -355,18 +239,16 @@ pub(super) fn machine_validity_proof_for(
     let (iflags_y_address, htif_tohost_address) = validity_register_addresses();
     let root = machine.root_hash()?;
 
-    let iflags_y_proof = capture_machine_memory_proof(machine, "iflags_Y", iflags_y_address, root)?;
+    let iflags_y_proof = capture_machine_memory_proof(machine, "iflags_Y", iflags_y_address)?;
     let htif_tohost_proof =
-        capture_machine_memory_proof(machine, "HTIF tohost", htif_tohost_address, root)?;
-    let tx_buffer_proof = capture_machine_memory_proof(machine, "CMIO tx buffer", TX_START, root)?;
+        capture_machine_memory_proof(machine, "HTIF tohost", htif_tohost_address)?;
+    let tx_buffer_proof = capture_machine_memory_proof(machine, "CMIO tx buffer", TX_START)?;
 
     let proof = MachineValidityProof {
         iflags_y_proof,
         htif_tohost_proof,
         tx_buffer_proof,
     };
-    validate_machine_validity_proof(root, &proof)
-        .unwrap_or_else(|error| panic!("invalid post-epoch machine validity proof: {error:#}"));
     Ok((root, proof))
 }
 
@@ -469,21 +351,6 @@ mod tests {
         assert!(
             Proof::from_flattened(vec![0; MACHINE_MEMORY_PROOF_SIBLING_COUNT * 32 - 1]).is_err()
         );
-    }
-
-    #[test]
-    #[should_panic(expected = "invalid test machine memory proof sibling count")]
-    fn malformed_machine_proof_is_not_retryable() {
-        let proof = MachineMemoryProof {
-            target_address: 0,
-            log2_target_size: u64::from(HASH_TREE_LOG2_WORD_SIZE),
-            target_hash: [0; 32],
-            log2_root_size: u64::from(HASH_TREE_LOG2_ROOT_SIZE),
-            root_hash: [0; 32],
-            sibling_hashes: vec![[0; 32]; MACHINE_MEMORY_PROOF_SIBLING_COUNT - 1],
-        };
-
-        let _ = validate_machine_memory_proof("test", 0, [0; 32], [0; 32], proof);
     }
 
     #[test]
