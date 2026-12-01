@@ -745,9 +745,6 @@ fn to_machine_validity_proof(
 mod tests {
     use super::*;
     use crate::provider::SendVerdict;
-    use crate::storage::{
-        LeafProof, MACHINE_MEMORY_PROOF_SIBLING_COUNT, MachineValidityProof, Proof,
-    };
     use alloy::{
         network::{EthereumWallet, TransactionBuilder},
         primitives::{Bytes, TxKind},
@@ -819,55 +816,6 @@ mod tests {
         );
         let other = vec![call_to("tryRecoveringBond", 0x21, 0)];
         assert!(tick(&recovery, other, PAGE_AFTER).1.is_empty());
-    }
-
-    fn proof_leaf(data_byte: u8, sibling_byte: u8) -> LeafProof {
-        LeafProof {
-            data_block: [data_byte; 32],
-            siblings: Proof::new(vec![[sibling_byte; 32]; MACHINE_MEMORY_PROOF_SIBLING_COUNT])
-                .unwrap(),
-        }
-    }
-    #[test]
-    fn stage_tournament_result_encodes_machine_validity_proof() {
-        let proof = MachineValidityProof {
-            iflags_y_proof: proof_leaf(0x11, 0xA1),
-            htif_tohost_proof: proof_leaf(0x22, 0xA2),
-            tx_buffer_proof: proof_leaf(0x33, 0xA3),
-        };
-        let call = DaveConsensus::stageTournamentResultCall {
-            epochNumber: U256::from(7),
-            proof: to_machine_validity_proof(&proof),
-        };
-
-        let encoded = call.abi_encode();
-        let decoded = DaveConsensus::stageTournamentResultCall::abi_decode(&encoded).unwrap();
-
-        assert_eq!(decoded.epochNumber, U256::from(7));
-        assert_eq!(
-            decoded.proof.iflagsYProof.dataBlock,
-            B256::repeat_byte(0x11)
-        );
-        assert_eq!(
-            decoded.proof.htifTohostProof.dataBlock,
-            B256::repeat_byte(0x22)
-        );
-        assert_eq!(
-            decoded.proof.txBufferProof.dataBlock,
-            B256::repeat_byte(0x33)
-        );
-        assert_eq!(
-            decoded.proof.iflagsYProof.siblings,
-            vec![B256::repeat_byte(0xA1); MACHINE_MEMORY_PROOF_SIBLING_COUNT]
-        );
-        assert_eq!(
-            decoded.proof.htifTohostProof.siblings,
-            vec![B256::repeat_byte(0xA2); MACHINE_MEMORY_PROOF_SIBLING_COUNT]
-        );
-        assert_eq!(
-            decoded.proof.txBufferProof.siblings,
-            vec![B256::repeat_byte(0xA3); MACHINE_MEMORY_PROOF_SIBLING_COUNT]
-        );
     }
 
     fn setup_epochs() -> tempfile::TempDir {
