@@ -163,8 +163,9 @@ refuses a directory another process holds, or one on a filesystem without
 file locks. The lock does not cover the signer: nodes on different
 directories must still not share a key.
 
-Stop the node with SIGTERM or SIGINT: it exits at once (status 0), as after
-a crash, and a restart resumes where the store left off and refetches the
+Stop the node with SIGTERM or SIGINT: once it is running it exits at once
+(status 0), as after a crash (a signal during startup takes the default
+action), and a restart resumes where the store left off and refetches the
 live tournaments' logs. Upgrade or rebuild the data directory between
 disputes: a fresh directory rebuilds every engaged level's commitment on the
 dispute clock.
@@ -194,8 +195,9 @@ XFS. Elsewhere:
   a reboot.
 
 Performance is the operator's to size. The node aims to add no work
-over the emulator's own (work-count tests guard the algorithms; a comparison
-against the emulator on the same host is a release measurement), and the Hero
+over the emulator's own (work-count tests guard the algorithms;
+`just measure-node-vs-emulator` compares it with the emulator on the same
+host, last run on emulator v0.22, docs/todo.md), and the Hero
 logs how long each action took from reading the chain through commitment
 builds and proving (`prepared ... in ...`), plus any slow tick that built
 without acting, for comparison with the deployed response and commitment

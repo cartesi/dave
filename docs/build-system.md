@@ -395,7 +395,7 @@ The per-PR and tag workflow (`.github/workflows/build.yml`) has jobs for PRT
 contracts (disputes, structured STF tests, and structured STF fuzz), consensus
 contracts, the e2e smoke (`just e2e-smoke`, one step over the list in
 `test/e2e/rollups/justfile`), a Rust workspace job (fmt, clippy, Lua lint and
-unit tests, Rust tests, the KMS signer tests, explicit image-backed machine
+unit tests, Rust tests, the KMS signer test, explicit image-backed machine
 differentials, the node's half of the computation-hash release corpus, and the
 anvil harness), and the release pipeline (node binaries per arch, built
 with the tag in `CARTESI_SLING_RELEASE` so the node's startup line names the

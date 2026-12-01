@@ -190,7 +190,7 @@ check-fmt-rust-workspace: bind
     cargo fmt --check
 
 # CI and setup prepare the echo/yield images these use; expensive machine
-# differentials, the release corpus and the docker-backed KMS tests stay
+# differentials, the release corpus and the docker-backed KMS test stay
 # explicit below.
 # rust workspace tests
 test-rust-workspace: bind

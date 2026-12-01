@@ -74,8 +74,8 @@ impl MachineRunner {
 
     pub fn start(&mut self) -> Result<()> {
         loop {
-            // A failed pass is retried, not fatal: the advance batch
-            // is one transaction and replay absorbs re-execution, so
+            // A failed pass is retried, not fatal: a failed batch
+            // commits nothing and the next pass re-executes it, so
             // a transient failure costs one polling interval, never
             // the validator. Invariant violations are asserts and
             // stay fatal through the panic path. One that persists (a

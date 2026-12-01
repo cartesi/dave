@@ -252,7 +252,7 @@ impl Storage {
         Ok(machine)
     }
 
-    /// All surviving snapshot boundaries of an epoch, ordered by
+    /// All snapshot boundaries of an epoch, ordered by
     /// input. Boundaries are typed: a stored machine sits yielded at
     /// the input window it names.
     pub fn epoch_snapshots(&mut self, epoch_number: u64) -> Result<Vec<(InputBoundary, PathBuf)>> {
