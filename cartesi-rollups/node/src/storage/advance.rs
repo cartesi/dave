@@ -24,6 +24,7 @@ use super::{Input, Settlement, Storage, rollups_machine};
 use crate::engine::Run;
 
 use crate::merkle::Digest;
+use anyhow::Context;
 use cartesi_machine::stored::{Durable, Stored, Volatile};
 use cartesi_machine::types::Hash;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -585,7 +586,7 @@ impl Storage {
 
 /// Written once, by the roll's transaction, after which the cursor has
 /// left the epoch: a second write is local damage and fails as a
-/// constraint error.
+/// constraint error, named for the operator.
 pub(super) fn insert_settlement_in(
     tx: &Transaction,
     settlement: &Settlement,
@@ -614,7 +615,13 @@ pub(super) fn insert_settlement_in(
         &proof.htif_tohost_proof.siblings.flatten(),
         &proof.tx_buffer_proof.data_block,
         &proof.tx_buffer_proof.siblings.flatten(),
-    ])?;
+    ])
+    .with_context(|| {
+        format!(
+            "storing the settlement of epoch {epoch_number}; a row already there is local \
+             damage: rebuild the data directory"
+        )
+    })?;
     Ok(())
 }
 
