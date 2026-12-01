@@ -215,10 +215,11 @@ E2E scenario.
 Scenarios (`test/e2e/rollups/scenarios/`), the black-box smoke left after
 the 2026-10-01 cut:
 
-- `simple`: the honest node settles a disputed epoch. Its one leaf match
-  must end in a STEP proof (`Env.assert_leaf_match_proved`), so the per-PR
-  echo `simple` gates the on-chain state transition. The gate's negative
-  control (a timeout-resolved leaf refused) left with the sealed-leaf
+- `simple`: the honest node settles a disputed epoch, steered onto the
+  closing slot of an idle big cycle (matrix below). Its one leaf match must
+  seal there and end in a STEP proof (`Env.run_steered_epoch`), so the
+  per-PR echo `simple` gates the on-chain state transition. The gate's
+  negative control (a timeout-resolved leaf refused) left with the sealed-leaf
   scenarios; the per-PR STEP evidence no longer rests on it alone: the node
   harness requires the node's `winLeafMatch` at a closing slot to mine, and
   `NodeWitnessesTest` replays the node's bytes.
@@ -309,19 +310,24 @@ could end as a timeout win and pass (CF-02 in the
 `MatchDeleted` reason to be `STEP`, correlated through the match ID hash
 that `LeafMatchSealed` indexes.
 
-Coverage matrix (`stf_all`, one dispute per epoch, each asserted to seal on
-the listed transition and to end in a STEP proof):
+Coverage matrix (one dispute per epoch, each asserted to seal on the listed
+transition and to end in a STEP proof):
 
-- Epoch 1, transition 2^44 - 1: closing slot of an idle big cycle
+- `simple`, transition 2^44 - 1: closing slot of an idle big cycle
   (final ustep + ureset), reached through idle churn leaves.
-- Epoch 2, transition 2: plain active ustep of input 0, with an
+- `stf_all` epoch 1, transition 2: plain active ustep of input 0, with an
   interior agree-leaf seal proof.
-- Epoch 3, transition 2^48: idle churn ustep (the interpreter noticing
-  the machine is yielded), plus the divergence-at-position-zero seal
-  (agree state = the level's initial hash).
-- Epoch 4, transition 2^68: the fused feed of input 1 (input delivery
-  with revert root + first ustep) - the only dispute past window 0, so
-  replays cross a fed input boundary.
+- `stf_all` epoch 2, transition 2^68: the fused feed of input 1 (input
+  delivery with revert root + first ustep) - the only dispute past window
+  0, so replays cross a fed input boundary. It is the first leaf of level 1
+  and of the leaf tournament, so it also carries the
+  divergence-at-position-zero seal (agree state = the level's initial hash).
+
+The idle churn ustep (the first slot of an idle big cycle: the interpreter
+noticing the machine is yielded) is where the node-harness disputes built on
+`idle_tail` diverge, at position zero of level 1 and of the leaf
+tournament, and several of them require the node's `winLeafMatch` there to
+mine, so e2e does not repeat it.
 
 The full revert restore is pinned by `stf_revert` (yield program,
 which rejects every input): its position is program-timing-dependent,
@@ -481,8 +487,10 @@ section are frozen in
 what follows is the living summary.
 
 The baseline (2026-10-02, Apple M5 Max, caffeinated): the five-scenario smoke
-all green in about 14.5 min wall, serial; `stf_all` takes 7 of them, simple and
-chaos about 2 each, `stf_revert` 2.5 and the batched kill under 1. The run to
+all green in about 14.5 min wall, serial; `stf_all` took 7 of them, simple and
+chaos about 2 each, `stf_revert` 2.5 and the batched kill under 1. `stf_all` has
+since dropped two of its four disputed epochs and took about 3.5 min on the
+same machine (2026-12-01), so the smoke should now take about 11. The run to
 repeat before any handoff: `just e2e-smoke`. The smoke keeps one scenario's
 state at a time; other runs leave their own. Sweep once results are read
 (`just rollups-tests::sweep`): each retained scenario instance can leave ~5 GB
