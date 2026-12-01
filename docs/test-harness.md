@@ -148,8 +148,8 @@ with the emulator's collector, as the CLI does, so those leaves and the
 corpus's are also built with the node's stepped reference,
 `bulk_and_stepped_leaf_runs_agree`
 compares the two per big cycle, and `uarch_bundles_reduce_to_the_unbundled_leaves`
-ties the collector's bundling to the node's Merkle assembly. The sling
-differential chain (toy spec, reference collector, prototype fixtures)
+ties the collector's bundling to the node's Merkle assembly. The toy spec
+(`engine/spec.rs`), a literal oracle at every position of tiny structures,
 mitigates from the other side.
 
 ## Hardened primitives (2026-07-16)
