@@ -74,12 +74,8 @@ impl WaitReason {
 /// the intent, so an intent names only the tournaments its call targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeroIntent {
-    /// Names the commitment too: the actor joins only when Solid plans this
-    /// exact join, and after a reorg one child address can carry another
-    /// descriptor, hence another local commitment.
     Join {
         tournament: Address,
-        commitment: Digest,
     },
     ClaimTimeout {
         tournament: Address,
@@ -145,7 +141,6 @@ pub fn plan_hero(snapshot: &SemanticSnapshot) -> HeroDecision {
             if snapshot.standing().accepts_joins() {
                 HeroDecision::Act(HeroIntent::Join {
                     tournament: snapshot.descriptor().address(),
-                    commitment: snapshot.local_commitment(),
                 })
             } else {
                 HeroDecision::Wait(WaitReason::JoinsClosed)
@@ -403,7 +398,6 @@ mod tests {
                 true,
                 HeroDecision::Act(HeroIntent::Join {
                     tournament: address(10),
-                    commitment: local,
                 }),
             ),
             (false, HeroDecision::Wait(WaitReason::JoinsClosed)),
@@ -662,7 +656,6 @@ mod tests {
             plan_hero(&parent),
             HeroDecision::Act(HeroIntent::Join {
                 tournament: child_descriptor.address(),
-                commitment: digest(40),
             })
         );
     }

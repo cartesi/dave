@@ -473,7 +473,7 @@ response discounts. The configured scalar remains five minutes, or 25 blocks
 on Ethereum.
 
 The honest node builds a child commitment from the latest view but joins
-only from finalized state, so a join lands about `max(build, finality) +
+only a child whose creation is finalized, so a join lands about `max(build, finality) +
 inclusion` after the seal, one polling interval later when the child's
 creation finalizes during the build (the tick plans from the view it took
 before building). `T + G` covers that while finality stays within `T` (13 to

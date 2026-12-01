@@ -709,19 +709,20 @@ must agree at their pinned head; a contradiction rejects that observation
 rather than normalizing it. The empirical watch and diagnostic capture policy
 live in [test-harness.md](test-harness.md#known-blind-spots-by-layer).
 
-Joining is the one Hero decision that does not use Foam as its semantic source.
-The latest projection first acts as the negative and capability guard: if it
-already contains the local commitment or no longer permits a join, no join is
-sent. When it proposes a join, the node rebuilds that context from Solid and
-submits only if Solid independently proposes the same join. The commitment,
-opening proof, bond read, and target therefore come from finalized inputs and
-state; deadline-sensitive responses continue to use Foam. The contracts accept
-a join over any commitment with a valid final-leaf proof, never checking which
-computation it encodes, so a join is the one stale call that would lock a bond
-behind a claim the node no longer defends. Finalized joins are what let the
-lane leave an obsolete pending transaction to be mined or outbid rather than
-cancel it; a join from Foam would need a cancel or rejoin path and a second
-bond.
+The Hero joins only a tournament that Solid holds. The contracts accept a join
+over any commitment with a valid final-leaf proof, never checking which
+computation it encodes, and the factory deploys clones from its nonce, so a
+reorg can put an orphan at an address read from latest: a join is the one
+stale call that would lock a bond behind a claim the node no longer defends.
+Planned on Foam, a join to a tournament in Solid is the join Solid would plan:
+Foam is a clone of Solid plus the tail, so the target keeps the descriptor,
+and with it the payload, that Solid has; a clone address cannot be re-created
+on forks that share the finalized prefix; and join eligibility, the joined
+state and the finished state only move one way. That argument must be redone
+if a join's decision ever reads anything else. Finalized targets are what let
+the lane leave an obsolete pending join to be mined or outbid rather than
+cancel it; a join to an unfinalized target would need a cancel or rejoin path
+and a second bond.
 
 ## Mutation scheduling and transaction submission
 

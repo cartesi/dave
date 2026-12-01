@@ -129,7 +129,6 @@ impl Match {
         !matches!(&self.status, MatchStatus::Resolved { .. })
     }
 
-    #[cfg(test)]
     fn child(&self) -> Option<&Tournament> {
         match &self.status {
             MatchStatus::Inner { child } => Some(child),
@@ -348,7 +347,6 @@ impl Tournament {
             })
     }
 
-    #[cfg(test)]
     fn tournament(&self, address: &Address) -> Option<&Tournament> {
         if self.address() == *address {
             return Some(self);
@@ -410,7 +408,6 @@ impl Dispute {
     }
 
     /// Finds this tournament or one behind a live match.
-    #[cfg(test)]
     pub fn tournament(&self, address: &Address) -> Option<&Tournament> {
         self.root.tournament(address)
     }
