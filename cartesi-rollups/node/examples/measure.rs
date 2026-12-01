@@ -352,7 +352,6 @@ fn bench_clone_loop(report: &mut String, image: &Path, scratch_root: &Path) -> R
 /// a checkpoint nothing has read.
 fn bench_runner(report: &mut String, image: &Path, scratch_root: &Path) -> Result<()> {
     use cartesi_sling_node::machine_runner::MachineRunner;
-    use cartesi_sling_node::sync::ShutdownSignal;
 
     const BATCHES: u64 = 4;
     const REJECTED_INDEX: u64 = 2;
@@ -411,7 +410,6 @@ fn bench_runner(report: &mut String, image: &Path, scratch_root: &Path) -> Resul
             Storage::new(&state_dir)?,
             DEFAULT_SNAPSHOT_GAP_INPUTS,
             Duration::ZERO,
-            ShutdownSignal::default(),
         )?;
         let (_, elapsed) = timed(|| runner.process_rollup())?;
         let published = storage.snapshot_hash(0, count)?;

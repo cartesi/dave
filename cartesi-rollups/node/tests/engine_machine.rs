@@ -27,7 +27,6 @@ use cartesi_sling_node::merkle::{Digest, MerkleBuilder, MerkleProof, MerkleTree}
 use cartesi_sling_node::storage::{
     Epoch, Input as StorageInput, InputId, LeafProof, Seed, Storage, Template,
 };
-use cartesi_sling_node::sync::ShutdownSignal;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -950,12 +949,14 @@ fn reference_cli_goldens_hold() {
     check_fixture("reference_cli.json", serde_json::json!(computed));
 }
 
-/// One sealed epoch over `inputs`, ready for the runner.
-fn sealed_epoch(
+/// Runs one sealed epoch through the production runner (advance,
+/// record, commit, roll) at the given snapshot gap.
+fn run_sealed_epoch(
     image: &Path,
     inputs: Vec<Vec<u8>>,
     geometry: &TournamentGeometry,
-) -> (tempfile::TempDir, Storage) {
+    snapshot_gap: u64,
+) -> tempfile::TempDir {
     let input_count = inputs.len() as u64;
     let (state_dir, mut storage) = initialized_storage_under(image, inputs, geometry);
     let sealed = Epoch {
@@ -967,73 +968,11 @@ fn sealed_epoch(
     storage
         .insert_consensus_data(1, std::iter::empty(), [&sealed].into_iter())
         .unwrap();
-    (state_dir, storage)
-}
-
-fn process_rollup(storage: Storage, snapshot_gap: u64, shutdown: ShutdownSignal) {
-    MachineRunner::new(storage, snapshot_gap, Duration::ZERO, shutdown)
+    MachineRunner::new(storage, snapshot_gap, Duration::ZERO)
         .unwrap()
         .process_rollup()
         .unwrap();
-}
-
-/// Runs one sealed epoch through the production runner (advance,
-/// record, commit, roll) at the given snapshot gap.
-fn run_sealed_epoch(
-    image: &Path,
-    inputs: Vec<Vec<u8>>,
-    geometry: &TournamentGeometry,
-    snapshot_gap: u64,
-) -> tempfile::TempDir {
-    let (state_dir, storage) = sealed_epoch(image, inputs, geometry);
-    process_rollup(storage, snapshot_gap, ShutdownSignal::default());
     state_dir
-}
-
-/// A stop abandons the runner's batch: the runner checks for it before
-/// each batch, roll and input, so a stopped runner commits nothing, and a
-/// restarted one replays the batch and settles exactly as a run that never
-/// stopped.
-#[test]
-#[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn a_stopped_runner_drops_its_batch_and_a_restart_replays_it() {
-    let image = echo_image();
-    let inputs = runner_epochs()[0].2.clone();
-    let input_count = inputs.len() as u64;
-    let geometry = three_level();
-    let (state_dir, storage) = sealed_epoch(&image, inputs.clone(), &geometry);
-    let stopped = ShutdownSignal::default();
-    stopped.request();
-    process_rollup(storage, 3, stopped);
-
-    let mut check = Storage::new(state_dir.path()).unwrap();
-    for input in 1..=input_count {
-        assert!(
-            check.snapshot_hash(0, input).unwrap().is_none(),
-            "a stopped runner published boundary {input}"
-        );
-    }
-    assert!(check.settlement_info(0).unwrap().is_none());
-
-    process_rollup(
-        Storage::new(state_dir.path()).unwrap(),
-        3,
-        ShutdownSignal::default(),
-    );
-    let replayed = check
-        .settlement_info(0)
-        .unwrap()
-        .expect("the restarted runner rolled the epoch");
-    let reference = run_sealed_epoch(&image, inputs, &geometry, 3);
-    let reference = Storage::new(reference.path())
-        .unwrap()
-        .settlement_info(0)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (replayed.computation_hash, replayed.final_state),
-        (reference.computation_hash, reference.final_state)
-    );
 }
 
 /// The settled root and final state of one runner epoch, and the root
@@ -1791,8 +1730,8 @@ fn node_proof_vectors_hold() {
 /// level (rows commit per build, all or nothing) and published the
 /// boundary its positioning crossed to is dropped between operations; a
 /// restarted source over the same state directory must serve the level
-/// exactly like a fresh store. A build stopped midway is
-/// `a_stopped_build_resumes_after_its_stored_spans`; atomicity under
+/// exactly like a fresh store. A tall build killed midway is
+/// `a_tall_build_resumes_after_its_stored_spans`; atomicity under
 /// injected failure is pinned by the storage tests, and process kills by
 /// the chaos e2e scenario. The level is
 /// the big-cycle-root builder's active branch inside window 1.
@@ -1839,15 +1778,13 @@ fn restarted_source_resumes_a_half_built_level() {
     );
 }
 
-/// A stopped source keeps what it finished. Positioning stops before
-/// crossing an input, so it publishes nothing. A tall level root
-/// (height 28, built span by span over its height-20 stratum) reuses the
-/// spans a descent already stored and stops at the first missing one, and
-/// a source over the same store then resumes there and serves the level
-/// exactly like a fresh store.
+/// A tall level root (height 28, built span by span over its height-20
+/// stratum) reuses the spans already stored, by a descent or by a build
+/// killed midway: over a store holding the left half of that stratum, a
+/// source builds the root and serves the level exactly like a fresh store.
 #[test]
 #[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn a_stopped_build_resumes_after_its_stored_spans() {
+fn a_tall_build_resumes_after_its_stored_spans() {
     let image = echo_image();
     let level = LevelCoords::new(0, U256::from(1) << 68, 0, 28);
     let mid = (U256::ONE << 27) + U256::from(777);
@@ -1858,40 +1795,24 @@ fn a_stopped_build_resumes_after_its_stored_spans() {
     let last = fresh.prove_last(&level).unwrap();
     let agree = fresh.prove_leaf(&level, mid).unwrap();
 
-    let (state_dir, _storage) = initialized_storage(&image);
-    let source = |stopped: bool| {
-        let mut source =
-            DisputeSource::on_store(Storage::new(state_dir.path()).unwrap(), 0).unwrap();
-        if stopped {
-            let shutdown = ShutdownSignal::default();
-            shutdown.request();
-            source.stop_on(shutdown);
-        }
-        source
-    };
-    let mut check = Storage::new(state_dir.path()).unwrap();
-
-    let error = source(true).node(&left).unwrap_err();
-    assert!(
-        format!("{error:#}").contains("before crossing input 0"),
-        "{error:#}"
-    );
-    assert!(
-        check.snapshot_hash(0, 1).unwrap().is_none(),
-        "crossed input 0"
-    );
-
     // The left child is not tall: one stepped build whose fanout reaches
-    // height 20, the left half of the root's bottom stratum.
-    source(false).node(&left).unwrap();
-    let error = source(true).node(&level.root()).unwrap_err();
-    assert!(
-        format!("{error:#}").contains("at span 128 of 256"),
-        "{error:#}"
-    );
-    assert!(check.quartet_node(&level.root()).unwrap().is_none());
+    // height 20, the left half of the root's bottom stratum, which a build
+    // of the root killed at its span 128 leaves too.
+    let (state_dir, storage) = initialized_storage(&image);
+    DisputeSource::on_store(storage, 0)
+        .unwrap()
+        .node(&left)
+        .unwrap();
+    let span = |index: u64| Quartet {
+        height: 20,
+        shift: (level.root().shift << 8) + U256::from(index),
+        ..level.root()
+    };
+    let check = Storage::new(state_dir.path()).unwrap();
+    assert!(check.quartet_node(&span(127)).unwrap().is_some());
+    assert!(check.quartet_node(&span(128)).unwrap().is_none());
 
-    let mut resumed = source(false);
+    let mut resumed = DisputeSource::on_store(Storage::new(state_dir.path()).unwrap(), 0).unwrap();
     assert_eq!(resumed.node(&level.root()).unwrap(), root, "root");
     let proof = resumed.prove_last(&level).unwrap();
     assert_eq!(

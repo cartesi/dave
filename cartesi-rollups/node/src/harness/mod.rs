@@ -48,7 +48,6 @@ use crate::{
     machine_runner::{DEFAULT_SNAPSHOT_GAP_INPUTS, MachineRunner},
     provider::{SendVerdict, TransactionLane},
     storage::{Seed, Storage, Template},
-    sync::ShutdownSignal,
 };
 
 /// The honest node's anvil key.
@@ -597,7 +596,6 @@ impl Node {
             Storage::new(state_dir.path())?,
             DEFAULT_SNAPSHOT_GAP_INPUTS,
             Duration::ZERO,
-            ShutdownSignal::default(),
         )?;
         let manager = EpochManager::new(
             world.lane(key),
@@ -606,7 +604,6 @@ impl Node {
             world.address(key),
             Storage::new(state_dir.path())?,
             Duration::ZERO,
-            ShutdownSignal::default(),
         );
         Ok(Self {
             state_dir,

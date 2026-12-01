@@ -310,7 +310,7 @@ emulator's uarch collector (`cm_collect_uarch_cycle_root_hashes` bundled at
 stretch steps one captured span and repeats its root. The tree is the one
 stepping every span would build. It is built span by span over the bottom
 stratum of its stored fanout (256 spans, 1024 big cycles each at height 38),
-storing each span's row as it completes, so a stopped build keeps its
+storing each span's row as it completes, so a killed build keeps its
 finished spans and the next one resumes after them; those rows are ones a
 whole build stores anyway. Only such tall quartets use the collector, so
 only the two-level table's leaf level does, at its top two fanout strata

@@ -18,7 +18,6 @@ use crate::storage::{
     Epoch, LeafProof as StoredLeafProof, MachineValidityProof as StoredMachineValidityProof,
     Settlement, Storage,
 };
-use crate::sync::ShutdownSignal;
 use crate::{
     hero::{
         Hero, HeroTick,
@@ -36,7 +35,6 @@ pub struct EpochManager {
     sleep_duration: Duration,
     storage: Storage,
     epoch_hero: Option<Hero>,
-    shutdown: ShutdownSignal,
     /// The previous tick's calls, each with the instant it was first
     /// planned on consecutive ticks (`track_planned`).
     planned: Vec<(CallKey, Instant)>,
@@ -87,7 +85,6 @@ impl EpochManager {
         signer_address: Address,
         storage: Storage,
         sleep_duration: Duration,
-        shutdown: ShutdownSignal,
     ) -> Self {
         Self {
             transaction_lane,
@@ -97,7 +94,6 @@ impl EpochManager {
             sleep_duration,
             storage,
             epoch_hero: None,
-            shutdown,
             planned: Vec::new(),
             stall: Persistence::default(),
             stalled_now: false,
@@ -105,12 +101,8 @@ impl EpochManager {
         }
     }
 
-    /// A stop lets the tick in flight finish, so an action whose
-    /// preparation completed still goes out; only the Hero's machine
-    /// work stops early.
     pub async fn execution_loop(mut self, chain: Chain) -> Result<()> {
-        let shutdown = self.shutdown.clone();
-        while !shutdown.is_requested() {
+        loop {
             match self.tick(&chain).await {
                 Ok(ticked) => {
                     if !self.stalled_now {
@@ -128,12 +120,8 @@ impl EpochManager {
                     CLOCK_AT_STAKE,
                 ),
             }
-            tokio::select! { biased;
-                _ = shutdown.requested() => break,
-                _ = tokio::time::sleep(self.sleep_duration) => {}
-            }
+            tokio::time::sleep(self.sleep_duration).await;
         }
-        Ok(())
     }
 
     pub(crate) async fn tick(&mut self, chain: &Chain) -> Result<Ticked> {
@@ -213,9 +201,6 @@ impl EpochManager {
                         wave.extend(dispute);
                     }
                     Err(e) if Fatal::of(&e).is_some() => return Err(e),
-                    Err(e) if self.shutdown.is_requested() => {
-                        info!("dispute planning stopped by shutdown: {e:#}")
-                    }
                     Err(e) => self.stalled(
                         Level::Warn,
                         format_args!("dispute planning failed, retrying next tick: {e:#}"),
@@ -595,7 +580,6 @@ impl EpochManager {
                 epoch.block_created_number,
                 storage,
                 epoch.epoch_number,
-                self.shutdown.clone(),
             )?);
         }
         let tick = self
@@ -883,7 +867,6 @@ mod tests {
             address,
             Storage::new(path).unwrap(),
             Duration::ZERO,
-            ShutdownSignal::default(),
         );
         (manager, Chain::new(provider))
     }
