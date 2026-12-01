@@ -191,12 +191,12 @@ async fn extend_tournament(
             .min()
             .expect("the level is not empty");
 
-        let mut emitted: HashMap<Address, Vec<Log>> = addresses
+        let mut emitted: HashMap<Address, Vec<(u64, u64, Log)>> = addresses
             .iter()
             .map(|&address| (address, Vec::new()))
             .collect();
         for log in chain.raw_logs_from_any(&addresses, level_from, to).await? {
-            let (Some(_), Some(_)) = (log.block_number, log.log_index) else {
+            let (Some(block), Some(index)) = (log.block_number, log.log_index) else {
                 bail!(
                     "tournament {} log has no block number or log index",
                     log.address()
@@ -208,7 +208,7 @@ async fn extend_tournament(
                     log.address()
                 );
             };
-            logs.push(log);
+            logs.push((block, index, log));
         }
         for tournament in &mut level {
             let address = tournament.address();
@@ -230,37 +230,24 @@ async fn extend_tournament(
 
 fn fold_local_logs(
     tournament: &mut Tournament,
-    mut logs: Vec<Log>,
+    mut logs: Vec<(u64, u64, Log)>,
     created: &mut HashMap<Address, u64>,
 ) -> Result<()> {
     let address = tournament.address();
-    sort_logs(&mut logs);
+    logs.sort_by_key(|(block, index, _)| (*block, *index));
 
-    for log in logs {
+    for (block, index, log) in logs {
         let Some(event) = decode_log(&log)? else {
             continue;
         };
-        let block = log.block_number.expect("the harvest checked its position");
         if let EventKind::NewInnerTournament { child, .. } = &event {
             created.insert(child.address(), block);
         }
         tournament.apply(event).with_context(|| {
-            format!(
-                "tournament {address} log {} at block {block} does not fold",
-                log.log_index.expect("the harvest checked its position"),
-            )
+            format!("tournament {address} log {index} at block {block} does not fold")
         })?;
     }
     Ok(())
-}
-
-fn sort_logs(logs: &mut [Log]) {
-    logs.sort_by_key(|log| {
-        (
-            log.block_number.expect("the harvest checked its position"),
-            log.log_index.expect("the harvest checked its position"),
-        )
-    });
 }
 
 /// Decodes one structural event. Accounting events and `StandingChanged`,
