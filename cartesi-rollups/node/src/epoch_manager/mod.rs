@@ -455,19 +455,16 @@ impl EpochManager {
             return Ok(None);
         }
 
-        // Its epoch number is the current sealed epoch's.
+        // Its epoch number is the current sealed epoch's. The claim is owed
+        // until it is on chain or acceptance seals the next epoch, where it
+        // would revert; past the staging period it is still the dissent a
+        // guardian reads before acceptance.
         let can_accept = dave_consensus
             .canAcceptStagedTournamentResult()
             .block(head.block_id())
             .call()
             .await?;
         if can_accept.epochNumber != U256::from(epoch_number) {
-            return Ok(None);
-        }
-        if can_accept.isTournamentResultStaged && can_accept.isClaimStagingPeriodOver {
-            trace!(
-                "epoch {epoch_number} already has a staged result past its staging period; a claim buys nothing"
-            );
             return Ok(None);
         }
 
@@ -1165,26 +1162,29 @@ mod tests {
             .unwrap();
         assert_eq!(label, "stageTournamentResult");
 
-        // Once it is staged past its period, nobody claims or stages again,
-        // not even a sentry that has not voted.
-        push_call::<IApplication::isForeclosedCall>(&rpc, &false);
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
-        push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
-        push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(true));
-        push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
-        let (label, _) = manager
-            .plan_consensus_step(
-                &consensus,
-                0,
-                &settlement,
-                Some(HeroTerminal::Won),
-                won_at(),
-            )
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(label, "acceptStagedTournamentResult");
+        // Staged past its period, a sentry that has not voted still claims
+        // first; once it has, nobody stages again and the result is accepted.
+        for (claimed, verb) in [(false, CLAIM), (true, "acceptStagedTournamentResult")] {
+            push_call::<IApplication::isForeclosedCall>(&rpc, &false);
+            push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
+            push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &claimed);
+            if claimed {
+                push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(true));
+            }
+            push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
+            let (label, _) = manager
+                .plan_consensus_step(
+                    &consensus,
+                    0,
+                    &settlement,
+                    Some(HeroTerminal::Won),
+                    won_at(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(label, verb);
+        }
         assert!(rpc.read_q().is_empty());
 
         // Every view is pinned to the won head's hash, a bare EIP-1898 hash
@@ -1195,7 +1195,7 @@ mod tests {
             .iter()
             .filter(|request| request["method"] == "eth_call")
             .collect();
-        assert_eq!(calls.len(), 10);
+        assert_eq!(calls.len(), 13);
         for call in calls {
             assert_eq!(
                 call["params"][1],
