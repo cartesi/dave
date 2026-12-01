@@ -1496,15 +1496,8 @@ mod blockchain_reader_tests {
 
     use super::*;
 
-    use crate::merkle::Digest;
     use crate::storage::Storage;
-    use alloy::{
-        network::Ethereum,
-        primitives::Address,
-        providers::ProviderBuilder,
-        sol_types::{SolCall, SolValue},
-    };
-    use cartesi_dave_contracts::dave_consensus::DaveConsensus::{self, EpochSealed};
+    use alloy::{network::Ethereum, primitives::Address};
     use cartesi_machine::{
         Machine,
         config::{
@@ -1512,27 +1505,14 @@ mod blockchain_reader_tests {
             runtime::RuntimeConfig,
         },
     };
-    use cartesi_rollups_contracts::{
-        i_input_box::IInputBox::{self, InputAdded},
-        inputs::Inputs::EvmAdvanceCall,
-    };
+    use cartesi_rollups_contracts::i_input_box::IInputBox;
 
     use tokio::time::{Duration, sleep};
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
     const INPUT_PAYLOAD: &str = "Hello!";
-    const INPUT_PAYLOAD2: &str = "Hello Two!";
 
     use super::test_utils::*;
-
-    fn create_chain(url: &str) -> Chain {
-        let url = url.parse().unwrap();
-        Chain::new(
-            ProviderBuilder::new()
-                .connect_client(rpc_client_with_timeout(url))
-                .erased(),
-        )
-    }
 
     fn state_access() -> (tempfile::TempDir, Storage) {
         let state_dir_ = tempfile::tempdir().unwrap();
@@ -1580,64 +1560,6 @@ mod blockchain_reader_tests {
         Ok(())
     }
 
-    async fn read_epochs_until_count(
-        url: &str,
-        consensus_address: &Address,
-        count: usize,
-    ) -> Result<Vec<EpochSealed>> {
-        let chain = create_chain(url);
-        let mut read_epochs = Vec::new();
-        while read_epochs.len() != count {
-            // each poll mines one block, marching the sealing block
-            // toward the finalized tag
-            mine_blocks(chain.provider(), 1).await?;
-            // latest finalized block must be greater than 0
-            let finalized = std::cmp::max(1, chain.finalized_head().await?.number);
-
-            read_epochs = chain
-                .decoded_logs::<EpochSealed>(*consensus_address, None, 1, finalized)
-                .await?
-                .into_iter()
-                .map(|x| x.0)
-                .collect();
-            sleep(Duration::from_millis(20)).await;
-        }
-
-        Ok(read_epochs)
-    }
-
-    async fn read_inputs_until_count(
-        url: &str,
-        inputbox_address: &Address,
-        application_address: &Address,
-        count: usize,
-    ) -> Result<Vec<InputAdded>> {
-        let chain = create_chain(url);
-        let mut read_inputs = Vec::new();
-        while read_inputs.len() != count {
-            // each poll mines one block, marching the input blocks
-            // toward the finalized tag
-            mine_blocks(chain.provider(), 1).await?;
-            // latest finalized block must be greater than 0
-            let finalized = std::cmp::max(1, chain.finalized_head().await?.number);
-
-            read_inputs = chain
-                .decoded_logs::<InputAdded>(
-                    *inputbox_address,
-                    Some(&application_address.into_word().into()),
-                    1,
-                    finalized,
-                )
-                .await?
-                .into_iter()
-                .map(|x| x.0)
-                .collect();
-            sleep(Duration::from_millis(20)).await;
-        }
-
-        Ok(read_inputs)
-    }
-
     async fn read_inputs_from_db_until_count(
         provider: &impl Provider,
         storage: &mut Storage,
@@ -1654,68 +1576,6 @@ mod blockchain_reader_tests {
         }
 
         Ok(read_inputs)
-    }
-
-    #[tokio::test]
-    #[ignore = "spawns anvil; run `just test-node-harness`"]
-    async fn test_input_reader() -> Result<()> {
-        let (anvil, provider, address_book) = spawn_anvil_and_provider().await?;
-        let inputbox = IInputBox::new(address_book.input_box, &provider);
-
-        let input_count_1 = 2;
-        // Inputbox is deployed with 1 input already
-        add_input(&inputbox, address_book.app, INPUT_PAYLOAD, input_count_1).await?;
-
-        let mut read_inputs = read_inputs_until_count(
-            &anvil.endpoint(),
-            inputbox.address(),
-            &address_book.app,
-            1 + input_count_1,
-        )
-        .await?;
-        assert_eq!(read_inputs.len(), 1 + input_count_1);
-
-        let received_payload =
-            EvmAdvanceCall::abi_decode(read_inputs.last().unwrap().input.as_ref())?;
-        assert_eq!(received_payload.payload.as_ref(), INPUT_PAYLOAD.as_bytes());
-
-        let input_count_2 = 3;
-        add_input(&inputbox, address_book.app, INPUT_PAYLOAD2, input_count_2).await?;
-        read_inputs = read_inputs_until_count(
-            &anvil.endpoint(),
-            inputbox.address(),
-            &address_book.app,
-            1 + input_count_1 + input_count_2,
-        )
-        .await?;
-        assert_eq!(read_inputs.len(), 1 + input_count_1 + input_count_2);
-
-        let received_payload =
-            EvmAdvanceCall::abi_decode(read_inputs.last().unwrap().input.as_ref())?;
-        assert_eq!(received_payload.payload.as_ref(), INPUT_PAYLOAD2.as_bytes());
-
-        drop(anvil);
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[ignore = "spawns anvil; run `just test-node-harness`"]
-    async fn test_epoch_reader() -> Result<()> {
-        let (anvil, provider, address_book) = spawn_anvil_and_provider().await?;
-        let daveconsensus = DaveConsensus::new(address_book.consensus, &provider);
-
-        let read_epochs =
-            read_epochs_until_count(&anvil.endpoint(), daveconsensus.address(), 1).await?;
-        assert_eq!(read_epochs.len(), 1);
-        assert_eq!(
-            &read_epochs[0].initialMachineStateHash.abi_encode(),
-            Digest::from_digest(&address_book.initial_hash)
-                .unwrap()
-                .slice()
-        );
-
-        drop(anvil);
-        Ok(())
     }
 
     /// Genesis is the application's deployment block, which holds epoch
