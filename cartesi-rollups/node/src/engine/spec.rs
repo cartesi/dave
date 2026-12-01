@@ -587,27 +587,6 @@ fn tall_leaf_quartets_build_from_big_cycle_roots() -> Result<()> {
     Ok(())
 }
 
-/// Reports a stop once `spans` more spans have started, as a shutdown
-/// request does to the machine factory mid-build.
-struct Stopping<F> {
-    inner: F,
-    spans: u64,
-}
-
-impl<F: RulerFactory> RulerFactory for Stopping<F> {
-    type S = F::S;
-    fn ruler_at(&mut self, position: U256, hashing: Hashing) -> Result<Ruler<F::S>> {
-        self.inner.ruler_at(position, hashing)
-    }
-    fn interrupted(&mut self) -> bool {
-        if self.spans == 0 {
-            return true;
-        }
-        self.spans -= 1;
-        false
-    }
-}
-
 /// The bottom fanout stratum of a level root: the spans a tall build
 /// stores one by one.
 fn bottom_span(root: &Quartet, index: u64) -> Quartet {
@@ -619,50 +598,40 @@ fn bottom_span(root: &Quartet, index: u64) -> Quartet {
 }
 
 #[test]
-fn an_interrupted_tall_build_keeps_its_spans_and_resumes() -> Result<()> {
-    // A stop between spans fails the build but keeps the spans it
-    // finished, and the next build reuses them: one ruler trip, positioned
-    // at the first missing span, and the rows a whole build stores.
+fn a_killed_tall_build_resumes_after_its_stored_spans() -> Result<()> {
+    // A tall build stores each span as it completes, so a kill leaves the
+    // first spans stored. The next build reuses them: one ruler trip, and
+    // the rows a whole build stores.
     let structure = S_TALL;
     let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
     let spans = 1u64 << PRECOMPUTE_LEVELS;
     for (name, script) in scripts_for(&structure) {
         let reference = oracle_tree(&structure, &script);
-        let toy = || ToyFactory {
-            structure,
-            script: script.clone(),
-        };
-        for stopped_after in [0, 1, spans / 2, spans - 1] {
+        for killed_after in [1, spans / 2, spans - 1] {
             let (_cache_dir, mut cache) = toy_storage(structure);
-            let mut stopping = Stopping {
-                inner: toy(),
-                spans: stopped_after,
-            };
-            assert!(get_or_compute(&mut cache, &structure, &mut stopping, &root).is_err());
-            assert_eq!(cache.quartet_node(&root)?, None, "script {name}");
-            for index in 0..spans {
-                let expected = (index < stopped_after).then(|| {
-                    reference_node(&reference, PRECOMPUTE_LEVELS, U256::from(index)).root_hash()
-                });
-                assert_eq!(
-                    cache.quartet_node(&bottom_span(&root, index))?,
-                    expected,
-                    "script {name}, stopped after {stopped_after}, span {index}"
-                );
-            }
+            let stored: Vec<_> = (0..killed_after)
+                .map(|index| {
+                    let span = reference_node(&reference, PRECOMPUTE_LEVELS, U256::from(index));
+                    (bottom_span(&root, index), span.root_hash())
+                })
+                .collect();
+            cache.insert_quartet_nodes(&stored)?;
 
             let mut resumed = Counting {
-                inner: toy(),
+                inner: ToyFactory {
+                    structure,
+                    script: script.clone(),
+                },
                 calls: 0,
             };
             assert_eq!(
                 get_or_compute(&mut cache, &structure, &mut resumed, &root)?,
                 reference.root_hash(),
-                "script {name}, stopped after {stopped_after}"
+                "script {name}, killed after {killed_after}"
             );
             assert_eq!(
                 resumed.calls, 1,
-                "script {name}, stopped after {stopped_after}"
+                "script {name}, killed after {killed_after}"
             );
             assert_fanout(&cache, &reference, &root, 0, name)?;
         }
@@ -1470,38 +1439,42 @@ fn dense_leaf_hashes_each_distinct_leaf_once() {
 
 #[test]
 fn a_resumed_tall_build_steps_only_its_missing_spans() {
-    // Over a script with no idle cycle, the stopped build and its resume
-    // step the uarch exactly as often as one whole build: positioning at
-    // the first missing span runs whole cycles natively.
+    // Over a script with no idle cycle every span steps the uarch alike,
+    // so a build over the first k spans a killed build stored steps
+    // (256 - k) / 256 of a whole build: positioning at the first missing
+    // span runs whole cycles natively.
     let structure = S_TALL;
     let window_bigs = 1usize << structure.log2_barch_span;
     let script =
         vec![dense(window_bigs, structure.big_span() - 1); structure.max_inputs() as usize];
     let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
+    let spans = 1u64 << PRECOMPUTE_LEVELS;
     let stepped = |work: Work| (work.usteps, work.uresets);
 
+    let (_whole_dir, mut whole_store) = toy_storage(structure);
     let mut factory = MeteredFactory::new(structure, script.clone());
-    get_or_compute(
-        &mut toy_storage(structure).1,
-        &structure,
-        &mut factory,
-        &root,
-    )
-    .unwrap();
+    get_or_compute(&mut whole_store, &structure, &mut factory, &root).unwrap();
     let whole = stepped(factory.take());
 
+    let killed_after = 100;
     let (_cache_dir, mut cache) = toy_storage(structure);
-    let mut stopping = Stopping {
-        inner: MeteredFactory::new(structure, script),
-        spans: 100,
-    };
-    assert!(get_or_compute(&mut cache, &structure, &mut stopping, &root).is_err());
-    let first = stepped(stopping.inner.take());
-    stopping.spans = u64::MAX;
-    get_or_compute(&mut cache, &structure, &mut stopping, &root).unwrap();
-    let rest = stepped(stopping.inner.take());
-    assert_eq!((first.0 + rest.0, first.1 + rest.1), whole);
-    assert!(first.0 > 0 && rest.0 > 0);
+    let stored: Vec<_> = (0..killed_after)
+        .map(|index| {
+            let span = bottom_span(&root, index);
+            let hash = whole_store.quartet_node(&span).unwrap().unwrap();
+            (span, hash)
+        })
+        .collect();
+    cache.insert_quartet_nodes(&stored).unwrap();
+    let mut resumed = MeteredFactory::new(structure, script);
+    get_or_compute(&mut cache, &structure, &mut resumed, &root).unwrap();
+    let rest = stepped(resumed.take());
+    let missing = spans - killed_after;
+    assert!(rest.0 > 0);
+    assert_eq!(
+        (rest.0 * spans, rest.1 * spans),
+        (whole.0 * missing, whole.1 * missing)
+    );
 }
 
 #[test]

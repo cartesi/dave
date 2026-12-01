@@ -43,7 +43,7 @@ use crate::chain::Chain;
 use crate::epoch_manager::EpochManager;
 use crate::fatal::Panicked;
 use crate::machine_runner::MachineRunner;
-use crate::sync::{ShutdownSignal, StopSignals};
+use crate::sync::StopSignals;
 
 /// Runs the node: one runtime, three workers, explicit spawns and
 /// select arms - deliberately not a Worker abstraction, so each edit
@@ -58,7 +58,6 @@ pub async fn run(config: NodeConfig) -> Result<()> {
     // taking the signal's default action. Storage::initialize already
     // swept the staging leftovers a crash left behind.
     let mut stop_signals = StopSignals::listen().context("failed to listen for stop signals")?;
-    let shutdown = ShutdownSignal::default();
 
     // The machine runner is the blocking lane (machine execution +
     // SQLite): plain sync code on a blocking thread. The chain-facing
@@ -68,15 +67,10 @@ pub async fn run(config: NodeConfig) -> Result<()> {
     // stalls only the manager itself.
     let machine_runner: JoinHandle<Result<()>> = {
         let params = config.clone();
-        let shutdown = shutdown.clone();
         tokio::task::spawn_blocking(move || {
             let storage = params.storage()?;
-            let mut machine_runner = MachineRunner::new(
-                storage,
-                params.snapshot_gap_inputs,
-                params.sleep_duration,
-                shutdown,
-            )?;
+            let mut machine_runner =
+                MachineRunner::new(storage, params.snapshot_gap_inputs, params.sleep_duration)?;
             machine_runner.start()?;
             Ok(())
         })
@@ -84,19 +78,17 @@ pub async fn run(config: NodeConfig) -> Result<()> {
 
     let blockchain_reader: JoinHandle<Result<()>> = {
         let params = config.clone();
-        let shutdown = shutdown.clone();
         tokio::spawn(async move {
             let storage = params.storage()?;
             let chain = Chain::new(params.read_provider()?);
             let blockchain_reader =
                 BlockchainReader::new(storage, params.address_book, params.sleep_duration);
-            blockchain_reader.execution_loop(shutdown, chain).await
+            blockchain_reader.execution_loop(chain).await
         })
     };
 
     let epoch_manager: JoinHandle<Result<()>> = {
         let params = config.clone();
-        let shutdown = shutdown.clone();
         tokio::spawn(async move {
             // The manager owns the durable epoch-completion cursor.
             let storage = params.storage()?;
@@ -110,7 +102,6 @@ pub async fn run(config: NodeConfig) -> Result<()> {
                 params.signer_address,
                 storage,
                 params.sleep_duration,
-                shutdown,
             );
             epoch_manager.execution_loop(chain).await?;
             Ok(())

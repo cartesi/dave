@@ -19,7 +19,7 @@ use super::structure::{Quartet, Structure};
 use crate::merkle::{Digest, MerkleBuilder, MerkleTree};
 use crate::storage::Storage;
 use alloy::primitives::U256;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use std::sync::Arc;
 
 /// Fanout depth stored per miss: 2^0 + ... + 2^8 = 511 rows. Tunable;
@@ -94,9 +94,9 @@ pub(crate) fn compute_and_store<F: RulerFactory>(
 /// reach inside a cycle, and memory stays one cycle's runs. That is what
 /// makes a whole leaf-level commitment (2^38 transitions under two
 /// levels) buildable. It is built span by span over its bottom fanout
-/// stratum, storing each span's row as it completes, so a stop between
-/// spans keeps them and the next build resumes after them; a span row
-/// stored any other way (a descent's fanout) is reused too. An idle
+/// stratum, storing each span's row as it completes, so a killed build
+/// keeps its finished spans and the next build resumes after them; a span
+/// row stored any other way (a descent's fanout) is reused too. An idle
 /// stretch costs one captured cycle per span it covers.
 fn build_tall<F: RulerFactory>(
     storage: &mut Storage,
@@ -119,9 +119,6 @@ fn build_tall<F: RulerFactory>(
         if let Some(root) = storage.quartet_node(&span)? {
             top.append(root);
             continue;
-        }
-        if factory.interrupted() {
-            bail!("stopped by shutdown at span {index} of {spans}");
         }
         let ruler = match &mut ruler {
             Some(ruler) => {

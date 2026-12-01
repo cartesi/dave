@@ -7,7 +7,6 @@ use std::time::Duration;
 use crate::engine::{MachineStf, Ruler, Stf, Structure};
 use crate::escalation::Persistence;
 use crate::storage::{AdvancePlan, Storage};
-use crate::sync::ShutdownSignal;
 use log::Level;
 
 /// Snapshot boundaries kept per epoch beyond the start and the
@@ -20,7 +19,6 @@ pub struct MachineRunner {
     storage: Storage,
     snapshot_gap_inputs: u64,
     sleep_duration: Duration,
-    shutdown: ShutdownSignal,
     structure: Structure,
     /// The pinned root stride: each window is sampled at the level-0
     /// leaf spacing of the deployed tournament.
@@ -61,7 +59,6 @@ impl MachineRunner {
         storage: Storage,
         snapshot_gap_inputs: u64,
         sleep_duration: Duration,
-        shutdown: ShutdownSignal,
     ) -> Result<Self> {
         assert!(snapshot_gap_inputs >= 1, "snapshot gap must be positive");
         let config = storage.sling_config()?;
@@ -69,7 +66,6 @@ impl MachineRunner {
             storage,
             snapshot_gap_inputs,
             sleep_duration,
-            shutdown,
             structure: config.structure,
             log2_run_stride: config.geometry.root_stride(),
             failing: Persistence::default(),
@@ -99,22 +95,13 @@ impl MachineRunner {
 
             // No publishable batch is ready. An open tail shorter
             // than the snapshot gap deliberately waits here.
-            if self.shutdown.wait_timeout(self.sleep_duration) {
-                break Ok(());
-            }
+            std::thread::sleep(self.sleep_duration);
         }
     }
 
-    /// One tick: publishes every ready batch and roll, then returns. A
-    /// stop returns before the next batch or roll, abandoning the batch in
-    /// progress.
+    /// One tick: publishes every ready batch and roll, then returns.
     pub fn process_rollup(&mut self) -> Result<()> {
         loop {
-            // Sealed empty epochs roll without an input, so only this check
-            // stops a catch-up through them.
-            if self.shutdown.is_requested() {
-                return Ok(());
-            }
             // The plan carries inputs only for a ready batch: a full gap of
             // an open epoch, or a sealed epoch's remainder.
             let plan = self.storage.advance_plan(self.snapshot_gap_inputs)?;
@@ -122,9 +109,7 @@ impl MachineRunner {
                 if !plan.sealed || plan.settled {
                     ensure_free_space(&self.storage)?;
                 }
-                if !self.advance(plan)? {
-                    return Ok(());
-                }
+                self.advance(plan)?;
                 // Progress within a long catch-up tick restarts the
                 // paging clock, not only a whole successful tick.
                 self.failing.cleared();
@@ -141,10 +126,8 @@ impl MachineRunner {
 
     /// Executes exactly the inputs selected by one coherent plan.
     /// The plan is either a full open-epoch gap or a sealed epoch's
-    /// final remainder. Returns whether it committed: a stop abandons
-    /// the batch before its next input, dropping it like any error
-    /// return (only transient files go), and a restart replays it.
-    fn advance(&mut self, plan: AdvancePlan) -> Result<bool> {
+    /// final remainder.
+    fn advance(&mut self, plan: AdvancePlan) -> Result<()> {
         assert!(!plan.inputs.is_empty());
         let expected = plan.inputs.len();
         let started = std::time::Instant::now();
@@ -157,14 +140,6 @@ impl MachineRunner {
 
         let mut terminal_input = None;
         for input in plan.inputs {
-            if self.shutdown.is_requested() {
-                log::info!(
-                    "stopping: abandoned the batch at input {}:{}",
-                    input.id.epoch_number,
-                    input.id.input_index_in_epoch
-                );
-                return Ok(false);
-            }
             assert_eq!(
                 (machine.epoch(), machine.next_input_index_in_epoch()),
                 (input.id.epoch_number, input.id.input_index_in_epoch),
@@ -241,7 +216,7 @@ impl MachineRunner {
             elapsed.as_secs_f64(),
             elapsed.as_millis() / expected as u128
         );
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -290,8 +265,7 @@ mod tests {
         storage
             .insert_consensus_data(1, inputs.iter(), [&epoch].into_iter())
             .unwrap();
-        let mut runner =
-            MachineRunner::new(storage, 1, Duration::ZERO, ShutdownSignal::default()).unwrap();
+        let mut runner = MachineRunner::new(storage, 1, Duration::ZERO).unwrap();
         let mut before = MachineStf::load(&image, Hashing::Sampled).unwrap();
         assert!(before.yielded().unwrap());
         let plan = runner.storage.advance_plan(1).unwrap();
@@ -305,90 +279,5 @@ mod tests {
         let mut later = MachineStf::resume(&path, Hashing::Sampled).unwrap();
         assert!(!after.yielded().unwrap());
         assert!(later.terminal().unwrap());
-    }
-
-    #[test]
-    fn a_stopped_runner_rolls_no_queued_empty_epoch() {
-        let (_dir, mut storage) = crate::storage::sql::test_helper::setup_storage();
-        let empty: Vec<Epoch> = (0..3)
-            .map(|epoch_number| Epoch {
-                epoch_number,
-                input_index_boundary: 0,
-                root_tournament: Address::ZERO,
-                block_created_number: 1,
-            })
-            .collect();
-        storage
-            .insert_consensus_data(1, [].iter(), empty.iter())
-            .unwrap();
-        let state_dir = storage.state_dir().to_owned();
-        let run = |storage, shutdown| {
-            MachineRunner::new(
-                storage,
-                DEFAULT_SNAPSHOT_GAP_INPUTS,
-                Duration::ZERO,
-                shutdown,
-            )
-            .unwrap()
-            .process_rollup()
-            .unwrap()
-        };
-
-        let stopped = ShutdownSignal::default();
-        stopped.request();
-        run(storage, stopped);
-        let mut check = Storage::new(&state_dir).unwrap();
-        assert!(
-            check.settlement_info(0).unwrap().is_none(),
-            "a stopped runner rolled an epoch"
-        );
-
-        // Without the stop, the same tick rolls every queued epoch.
-        run(Storage::new(&state_dir).unwrap(), ShutdownSignal::default());
-        assert!(check.settlement_info(2).unwrap().is_some());
-    }
-
-    /// The tick's own check runs before a batch starts, so only the batch's
-    /// check bounds a stop to one input's execution; calling `advance` with
-    /// a stop already requested is the deterministic way to reach it.
-    #[test]
-    fn a_stopped_batch_executes_no_further_input() {
-        let (_dir, mut storage) = crate::storage::sql::test_helper::setup_storage();
-        let inputs: Vec<Input> = (0..2)
-            .map(|input_index_in_epoch| Input {
-                id: InputId {
-                    epoch_number: 0,
-                    input_index_in_epoch,
-                },
-                data: vec![],
-            })
-            .collect();
-        let sealed = Epoch {
-            epoch_number: 0,
-            input_index_boundary: 2,
-            root_tournament: Address::ZERO,
-            block_created_number: 1,
-        };
-        storage
-            .insert_consensus_data(1, inputs.iter(), [&sealed].into_iter())
-            .unwrap();
-        let state_dir = storage.state_dir().to_owned();
-        let plan = storage.advance_plan(DEFAULT_SNAPSHOT_GAP_INPUTS).unwrap();
-        assert_eq!(plan.inputs.len(), 2);
-
-        let stopped = ShutdownSignal::default();
-        stopped.request();
-        let mut runner = MachineRunner::new(
-            storage,
-            DEFAULT_SNAPSHOT_GAP_INPUTS,
-            Duration::ZERO,
-            stopped,
-        )
-        .unwrap();
-        assert!(!runner.advance(plan).unwrap(), "a stopped batch committed");
-        let mut check = Storage::new(&state_dir).unwrap();
-        for input in 1..=2 {
-            assert!(check.snapshot_hash(0, input).unwrap().is_none());
-        }
     }
 }

@@ -211,10 +211,6 @@ level. Terms marked (code) appear verbatim in identifiers.
   transition shapes, so an older store is refused, not reused.
 - Storage (code): the SQLite-backed storage layer all node workers
   share.
-- ShutdownSignal (code): the shutdown broadcast between node threads
-  (`src/sync.rs`). Deliberately carries no errors - worker errors return
-  through join handles; its retired predecessor (Watch) conflated the
-  two.
 - sling node: the PRT validator node, the productized rewrite of the
   prototype node. The name covers the `cartesi-sling-node` crate, binary and
   release asset, the `CARTESI_SLING_` prefix of its environment variables,

@@ -19,7 +19,6 @@ use crate::{
     merkle::Digest,
     provider::LaneRequest,
     storage::Storage,
-    sync::ShutdownSignal,
     tournament::{
         StateReader,
         dispute::Dispute,
@@ -89,27 +88,6 @@ struct Observation {
 }
 
 impl Hero {
-    /// The node's Hero: its machine work stops once `shutdown` is
-    /// requested, keeping what it stored for the restarted node.
-    pub fn new(
-        chain: Chain,
-        root_tournament: Address,
-        block_created_number: u64,
-        storage: Storage,
-        epoch_number: u64,
-        shutdown: ShutdownSignal,
-    ) -> Result<Self> {
-        let mut hero = Self::build(
-            chain,
-            root_tournament,
-            block_created_number,
-            storage,
-            epoch_number,
-        )?;
-        hero.source.stop_on(shutdown);
-        Ok(hero)
-    }
-
     /// The harness adversary: this actor over a test-only tail overlay.
     #[cfg(test)]
     pub(crate) fn with_tail(
@@ -120,7 +98,7 @@ impl Hero {
         epoch_number: u64,
         tail: crate::engine::Tail,
     ) -> Result<Self> {
-        let mut hero = Self::build(
+        let mut hero = Self::new(
             chain,
             root_tournament,
             block_created_number,
@@ -131,7 +109,8 @@ impl Hero {
         Ok(hero)
     }
 
-    fn build(
+    /// The node's Hero over one epoch's computation in the store.
+    pub fn new(
         chain: Chain,
         root_tournament: Address,
         block_created_number: u64,

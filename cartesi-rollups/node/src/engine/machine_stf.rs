@@ -17,9 +17,8 @@ use super::stf::Stf;
 use super::structure::Structure;
 use crate::merkle::Digest;
 use crate::storage::{InputId, Storage};
-use crate::sync::ShutdownSignal;
 use alloy::primitives::U256;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use cartesi_machine::{
     cartesi_machine_sys::{
         CM_HTIF_CMD_MASK, CM_HTIF_CMD_SHIFT, CM_HTIF_DEV_MASK, CM_HTIF_DEV_SHIFT,
@@ -653,9 +652,6 @@ pub struct Positioner {
     store: Storage,
     epoch: u64,
     collector: Collector,
-    /// The node's shutdown signal once [`DisputeSource::stop_on`] sets
-    /// it; otherwise never requested.
-    shutdown: ShutdownSignal,
 }
 
 /// The production constructor of the facade: one closed epoch's
@@ -684,19 +680,11 @@ impl DisputeSource<Positioner> {
             store: Storage::new(storage.state_dir())?,
             epoch,
             collector,
-            shutdown: ShutdownSignal::default(),
         };
         // The level-0 material was recorded at the pinned root stride;
         // the source reads it (window-root rows, interior runs) from
         // storage on demand.
         DisputeSource::new(storage, positioner, epoch, config.geometry.root_stride())
-    }
-
-    /// Stops machine work once `shutdown` is requested: positioning
-    /// before its next crossed input, a tall build before its next
-    /// unstored span. Finished work stays stored for a restart.
-    pub fn stop_on(&mut self, shutdown: ShutdownSignal) {
-        self.factory_mut().shutdown = shutdown;
     }
 }
 
@@ -712,13 +700,6 @@ impl Positioner {
     fn cross(&mut self, floor: u64, hash: Hash, to: u64) -> Result<()> {
         let (mut machine, mut batch) = self.store.begin_crossing(self.epoch, floor, hash)?;
         for window in floor..to {
-            // Dropping the batch on a stop cleans up as on any error.
-            if self.interrupted() {
-                bail!(
-                    "stopped by shutdown before crossing input {window} of epoch {}",
-                    self.epoch
-                );
-            }
             let payload = self
                 .store
                 .input(&InputId {
@@ -815,10 +796,6 @@ impl RulerFactory for Positioner {
         let mut ruler = Ruler::new_at(stf, self.structure, self.fed_windows, at);
         ruler.advance(position)?;
         Ok(ruler)
-    }
-
-    fn interrupted(&mut self) -> bool {
-        self.shutdown.is_requested()
     }
 }
 

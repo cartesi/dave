@@ -5,7 +5,6 @@ use anyhow::{Context, Result};
 use crate::chain::Chain;
 use crate::escalation::{PAGE_AFTER, Persistence};
 use crate::fatal::Fatal;
-use crate::sync::ShutdownSignal;
 use alloy::{
     eips::BlockId,
     hex::ToHexExt,
@@ -318,7 +317,7 @@ impl BlockchainReader {
         self
     }
 
-    pub async fn execution_loop(mut self, shutdown: ShutdownSignal, chain: Chain) -> Result<()> {
+    pub async fn execution_loop(mut self, chain: Chain) -> Result<()> {
         let mut failing = Persistence::default();
         // Anvil mines only with a transaction, so there an old latest block
         // says nothing about the endpoint.
@@ -327,29 +326,24 @@ impl BlockchainReader {
             // A failed tick is retried, not fatal: the tick is
             // re-derived from finalized state, so a provider hiccup
             // costs one polling interval. One that persists hides new
-            // inputs and seals, so it pages. A stop drops the tick in
-            // flight, which writes nothing: its one write, the chunk's
-            // commit, is synchronous and follows every await.
-            let caught_up = tokio::select! { biased;
-                _ = shutdown.requested() => break Ok(()),
-                ticked = self.tick(&chain) => match ticked {
-                    Ok(caught_up) => {
-                        failing.cleared();
-                        caught_up
-                    }
-                    Err(e) => {
-                        match failing.failed() {
-                            Level::Error => log::error!(
-                                "blockchain read has failed for {} min: {e:#}",
-                                failing.minutes()
-                            ),
-                            level => {
-                                log::log!(level, "blockchain read failed, retrying next tick: {e:#}");
-                            }
+            // inputs and seals, so it pages.
+            let caught_up = match self.tick(&chain).await {
+                Ok(caught_up) => {
+                    failing.cleared();
+                    caught_up
+                }
+                Err(e) => {
+                    match failing.failed() {
+                        Level::Error => log::error!(
+                            "blockchain read has failed for {} min: {e:#}",
+                            failing.minutes()
+                        ),
+                        level => {
+                            log::log!(level, "blockchain read failed, retrying next tick: {e:#}");
                         }
-                        true
                     }
-                },
+                    true
+                }
             };
 
             // A stuck provider (a node that lost its peers, a dead backend
@@ -389,15 +383,11 @@ impl BlockchainReader {
                 }
             }
 
-            // Catch up chunk by chunk without a polling sleep, observing
-            // shutdown between chunks.
-            if !caught_up && !shutdown.is_requested() {
+            // Catch up chunk by chunk without a polling sleep.
+            if !caught_up {
                 continue;
             }
-            tokio::select! { biased;
-                _ = shutdown.requested() => break Ok(()),
-                _ = tokio::time::sleep(self.sleep_duration) => {}
-            }
+            tokio::time::sleep(self.sleep_duration).await;
         }
     }
 
@@ -1492,8 +1482,6 @@ mod witness_tests {
 
 #[cfg(test)]
 mod blockchain_reader_tests {
-    use std::thread;
-
     use super::*;
 
     use crate::storage::Storage;
@@ -1568,7 +1556,7 @@ mod blockchain_reader_tests {
     ) -> Result<Vec<Vec<u8>>> {
         let mut read_inputs = Vec::new();
         while read_inputs.len() != count {
-            // each poll mines one block so the reader thread sees the
+            // each poll mines one block so the reader task sees the
             // input blocks reach the finalized tag
             mine_blocks(provider, 1).await?;
             read_inputs = storage.inputs(epoch_number)?;
@@ -1633,7 +1621,7 @@ mod blockchain_reader_tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     #[ignore = "spawns anvil; run `just test-node-harness`"]
     async fn test_blockchain_reader() -> Result<()> {
         let (anvil, provider, address_book) = spawn_anvil_and_provider().await?;
@@ -1649,32 +1637,15 @@ mod blockchain_reader_tests {
         let input_count_1 = 2;
         add_input(&inputbox, address_book.app, INPUT_PAYLOAD, input_count_1).await?;
 
-        let shutdown = crate::sync::ShutdownSignal::default();
-
-        let shutdown_0 = shutdown.clone();
-        let reader_chain = Chain::new(provider.clone());
-        let r = thread::spawn(move || {
-            // One block per chunk: inputs and their epoch's seal land in
-            // different commits.
-            let blockchain_reader = BlockchainReader::new(
-                Storage::new(handle.path()).unwrap(),
-                address_book,
-                Duration::from_millis(20),
-            )
-            .with_chunk_blocks(1);
-
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("`BlockchainReader` runtime build failure");
-
-            rt.block_on(async move {
-                blockchain_reader
-                    .execution_loop(shutdown_0, reader_chain)
-                    .await
-                    .unwrap();
-            })
-        });
+        // One block per chunk: inputs and their epoch's seal land in
+        // different commits.
+        let blockchain_reader = BlockchainReader::new(
+            Storage::new(handle.path())?,
+            address_book,
+            Duration::from_millis(20),
+        )
+        .with_chunk_blocks(1);
+        let reader = tokio::spawn(blockchain_reader.execution_loop(Chain::new(provider.clone())));
 
         read_inputs_from_db_until_count(&provider, &mut storage, 0, 0).await?;
         read_inputs_from_db_until_count(&provider, &mut storage, 1, input_count_0 + input_count_1)
@@ -1702,8 +1673,12 @@ mod blockchain_reader_tests {
         )
         .await?;
 
-        shutdown.request();
-        r.join().unwrap();
+        // The loop never returns on its own; the process's exit stops it.
+        reader.abort();
+        match reader.await {
+            Err(e) if e.is_cancelled() => {}
+            other => panic!("the reader loop returned on its own: {other:?}"),
+        }
         drop(anvil);
 
         Ok(())
