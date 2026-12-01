@@ -195,10 +195,12 @@ against its tournament's descriptor (height, position, alignment, cycle); a
 bisecting match must stand above height 1, since advancing opens the children
 of the node below the contested one; and a delegated child must sit one
 level below its parent, on one of the parent's leaves. Context assembly then
-requires a level's base cycle to be aligned to its span, and every level's
-stride and height to match the pinned table, which tiles the machine
-coordinate. Nothing checks that the root's base cycle is 0; the trusted
-factory sets it. The observer's standing decoder likewise fronts its own
+requires every level's stride and height to match the pinned table, which
+tiles the machine coordinate, so a child's span is one parent leaf and its
+base is aligned to it; `LevelCoords` asserts that alignment, and the table
+check must stay while the argument leans on it. Nothing checks that the
+root's base cycle is 0; the trusted factory sets it. The observer's standing
+decoder likewise fronts its own
 `expect` on parent-match data. The engine's asserts behind them
 (`LevelCoords`, `Quartet`, the ruler) are tripwires for node bugs,
 so a prune must keep these validators or first turn the asserts they front

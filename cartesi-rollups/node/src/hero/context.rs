@@ -9,17 +9,17 @@
 
 use std::collections::HashMap;
 
-use alloy::primitives::{Address, U256};
-use thiserror::Error;
+use alloy::primitives::Address;
+use anyhow::{Context, Result};
 
 use crate::{
     chain::{Chain, ChainHead},
     engine::{DisputeSource, Level, LevelCoords, Positioner, TournamentGeometry},
     merkle::Digest,
     tournament::{
-        dispute::{CommitmentPosition, Dispute, MatchStatus},
+        dispute::{CommitmentPosition, Dispute, Match, MatchStatus, Tournament},
         domain::{
-            Engagement, LocalCommitmentStanding, ParentLink, SemanticSnapshot,
+            Engagement, LiveMatch, LocalCommitmentStanding, ParentLink, SemanticSnapshot,
             TournamentDescriptor, TournamentStanding,
         },
         observer::{check_candidate, read_match},
@@ -70,7 +70,7 @@ impl HeroContext {
         dispute: &Dispute,
         standings: &HashMap<Address, TournamentStanding>,
         source: &mut DisputeSource<Positioner>,
-    ) -> Result<Self, ContextError> {
+    ) -> Result<Self> {
         let mut path = Vec::new();
         let mut levels = HashMap::new();
         let mut tournament = dispute.root();
@@ -81,18 +81,20 @@ impl HeroContext {
             let address = descriptor.address();
             let standing = *standings
                 .get(&address)
-                .ok_or(ContextError::MissingStanding {
-                    tournament: address,
-                })?;
+                .expect("standings and the path come from one Dispute, every tournament read");
             check_pinned_level(descriptor, &anchors.geometry);
-            let coords = level_coords(epoch, descriptor)?;
-            let local_commitment =
-                super::machine_work(|| source.node(&coords.root())).map_err(|source| {
-                    ContextError::CommitmentComputation {
-                        tournament: address,
-                        source,
-                    }
-                })?;
+            // Alignment is asserted, not checked: the root starts at cycle 0
+            // (the trusted factory), each child sits on one of its parent's
+            // leaves (the observer), and the pinned table tiles, so a child's
+            // span is one parent leaf.
+            let coords = LevelCoords::new(
+                epoch,
+                descriptor.base_cycle(),
+                descriptor.log2_stride(),
+                descriptor.height().get(),
+            );
+            let local_commitment = super::machine_work(|| source.node(&coords.root()))
+                .with_context(|| format!("compute the local commitment of tournament {address}"))?;
 
             let (local_standing, next) = match tournament.position(&local_commitment) {
                 CommitmentPosition::NotJoined => (LocalCommitmentStanding::NotJoined, None),
@@ -100,8 +102,7 @@ impl HeroContext {
                     // Guard against a provider omission outside the trust model.
                     // This call-site has no direct regression; the pure check
                     // and refold do.
-                    check_candidate(address, local_commitment, standing)
-                        .map_err(ContextError::CandidateMismatch)?;
+                    check_candidate(address, local_commitment, standing)?;
                     (LocalCommitmentStanding::Candidate, None)
                 }
                 CommitmentPosition::Eliminated { reason, .. } => {
@@ -111,14 +112,7 @@ impl HeroContext {
                     // For a delegated match this bounds the child by its parent
                     // before the next iteration computes the child's commitment;
                     // that ordering is what keeps a lying child out of the engine.
-                    let live =
-                        read_match(chain, tournament, match_, head)
-                            .await
-                            .map_err(|source| ContextError::MatchRead {
-                                tournament: address,
-                                match_id_hash: match_.id_hash(),
-                                source,
-                            })?;
+                    let live = read_engaged_match(chain, tournament, match_, head).await?;
                     let engagement = Engagement::new(match_.id(), side, live);
 
                     let next = match match_.status() {
@@ -182,31 +176,24 @@ impl HeroContext {
     }
 }
 
-#[derive(Debug, Error)]
-pub enum ContextError {
-    #[error("{0}")]
-    CandidateMismatch(#[source] crate::tournament::observer::ObserverError),
-    #[error("accepted standings are missing tournament {tournament}")]
-    MissingStanding { tournament: Address },
-    #[error("tournament {tournament} base cycle {base_cycle} is not aligned to level span {span}")]
-    MisalignedBaseCycle {
-        tournament: Address,
-        base_cycle: U256,
-        span: U256,
-    },
-    #[error("local engine failed to compute tournament {tournament} commitment: {source}")]
-    CommitmentComputation {
-        tournament: Address,
-        #[source]
-        source: anyhow::Error,
-    },
-    #[error("failed to read match {match_id_hash} in tournament {tournament}: {source}")]
-    MatchRead {
-        tournament: Address,
-        match_id_hash: Digest,
-        #[source]
-        source: anyhow::Error,
-    },
+/// Reads the engaged match, naming it on failure. The cause stays in the
+/// error's chain, where the reader looks for a contradiction of Solid
+/// (`StateReader::forget_contradicted_solid`).
+pub(crate) async fn read_engaged_match(
+    chain: &Chain,
+    tournament: &Tournament,
+    match_: &Match,
+    head: ChainHead,
+) -> Result<LiveMatch> {
+    read_match(chain, tournament, match_, head)
+        .await
+        .with_context(|| {
+            format!(
+                "read match {} in tournament {}",
+                match_.id_hash(),
+                tournament.descriptor().address()
+            )
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -256,33 +243,10 @@ fn check_pinned_level(descriptor: TournamentDescriptor, geometry: &TournamentGeo
     );
 }
 
-fn level_coords(epoch: u64, descriptor: TournamentDescriptor) -> Result<LevelCoords, ContextError> {
-    let tournament = descriptor.address();
-    let height = descriptor.height().get();
-    let log2_span = descriptor
-        .log2_stride()
-        .checked_add(height)
-        .expect("validated descriptors have a representable row extent");
-
-    let span = U256::from(1) << log2_span;
-    if descriptor.base_cycle() % span != U256::ZERO {
-        return Err(ContextError::MisalignedBaseCycle {
-            tournament,
-            base_cycle: descriptor.base_cycle(),
-            span,
-        });
-    }
-
-    Ok(LevelCoords::new(
-        epoch,
-        descriptor.base_cycle(),
-        descriptor.log2_stride(),
-        height,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
+    use alloy::primitives::U256;
+
     use super::*;
     use crate::tournament::{
         MatchID,
@@ -339,26 +303,6 @@ mod tests {
     fn a_level_the_pinned_table_lacks_is_fatal() {
         let deeper = descriptor(CHILD, 2, TournamentKind::Leaf, digest(2), 0, 0, 38);
         check_pinned_level(deeper, &TournamentGeometry::two_level());
-    }
-
-    #[test]
-    fn level_coordinates_reject_misaligned_base_cycles() {
-        let descriptor = descriptor(ROOT, 0, TournamentKind::Leaf, digest(1), 1, 0, 3);
-        assert!(matches!(
-            level_coords(7, descriptor),
-            Err(ContextError::MisalignedBaseCycle {
-                tournament: ROOT,
-                base_cycle,
-                span,
-            }) if base_cycle == U256::from(1) && span == U256::from(8)
-        ));
-    }
-
-    #[test]
-    fn level_coordinates_preserve_epoch_and_geometry() {
-        let descriptor = descriptor(ROOT, 0, TournamentKind::Leaf, digest(1), 32, 2, 3);
-        let coords = level_coords(7, descriptor).unwrap();
-        assert_eq!(coords, LevelCoords::new(7, U256::from(32), 2, 3));
     }
 
     #[test]

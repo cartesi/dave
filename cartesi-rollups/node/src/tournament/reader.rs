@@ -1382,6 +1382,9 @@ mod tests {
         cold_fold();
         reader.fetch_from_root(root).await.unwrap();
 
+        // The Hero's own read of its engaged match, wrapped as context
+        // assembly wraps it: first a failed call, then the contradiction.
+        asserter.push_failure_msg("call timed out");
         push_call_response::<bindings::Tournament::classifyMatchTimeoutCall>(
             &asserter,
             &bindings::Tournament::classifyMatchTimeoutReturn {
@@ -1392,28 +1395,23 @@ mod tests {
         );
         let (solid_head, solid) = reader.solid().unwrap();
         let match_ = solid.root().match_by_id_hash(&id.hash()).unwrap();
-        let contradiction = observer::read_match(&chain, solid.root(), match_, solid_head)
-            .await
-            .unwrap_err();
-        let as_the_hero_fails = |source| {
-            anyhow::Error::from(crate::hero::context::ContextError::MatchRead {
-                tournament: root,
-                match_id_hash: id.hash(),
-                source,
-            })
-        };
+        let read =
+            || crate::hero::context::read_engaged_match(&chain, solid.root(), match_, solid_head);
+        let failed = read().await.unwrap_err();
+        let contradiction = read().await.unwrap_err();
 
-        // Any other failure of the same read keeps Solid.
-        reader.forget_contradicted_solid(&as_the_hero_fails(anyhow!("call timed out")));
-        reader.forget_contradicted_solid(&as_the_hero_fails(
-            observer::ObserverError::ResolvedMatchSelected {
+        // Any other failure of the same read keeps Solid, as does an
+        // observer error that is not a contradiction.
+        reader.forget_contradicted_solid(&failed);
+        reader.forget_contradicted_solid(
+            &observer::ObserverError::ResolvedMatchSelected {
                 match_id_hash: id.hash(),
             }
             .into(),
-        ));
+        );
         assert_eq!(reader.solid().unwrap().0, finalized);
 
-        reader.forget_contradicted_solid(&as_the_hero_fails(contradiction));
+        reader.forget_contradicted_solid(&contradiction);
         assert!(reader.solid().is_none());
 
         cold_fold();
