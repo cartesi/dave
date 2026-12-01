@@ -233,15 +233,16 @@ settlement and refund planning, a sealed epoch the runner has not finished,
 and each call the manager plans: planning reads latest and drops a call once
 it lands, so a call planned for G has not landed (its estimate fails, with
 the reason in the error; the submit endpoint does not answer; a relay
-holds or dropped it; it is outbid; or it mines without effect). A sentry
-claim pages with its own cost, the missing vote: no dispute clock waits on
-it. G is
-hardcoded, since the node knows no block time to convert the table's budgets;
-revisit it if a deployment's G departs from 5 minutes. A read endpoint that
-stops following the chain fails nothing (it answers consistently with its old
-head), so the reader also logs ERROR on
-every tick whose latest block is older than G (not on anvil's chain, which
-mines only with a transaction); a stalled provider is outside the trust
+holds or dropped it; it is outbid; or it mines without effect). Each call
+pages with its own cost, since only the Hero's can have a dispute clock
+running: a sentry claim's is the missing vote, a staging or acceptance holds
+settlement, and a refund holds the epoch's completion and with it the node's
+part in the next epoch's dispute. G is hardcoded, since the node knows no
+block time to convert the table's budgets; revisit it if a deployment's G
+departs from 5 minutes. A read endpoint that stops following the chain fails
+nothing (it answers consistently with its old head), so the reader also logs
+ERROR on every tick whose latest block is older than G (not on anvil's chain,
+which mines only with a transaction); a stalled provider is outside the trust
 model, so it is reported, not worked around. A chain that stops producing
 blocks pages the same way but costs no clock on Ethereum, where
 `block.number` stops with it. While latest is fresh, it also logs ERROR when
