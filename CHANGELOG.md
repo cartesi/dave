@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+A simplification of the node: guards that re-checked what the provider, the
+local disk, the contracts or the operator already ensure are removed, and
+every stop is now a crash. What an honest node computes and submits does
+not change, and data directories from v3.0.0-beta.1 stay valid.
+
 ### Contracts
 
 - `DaveAppFactory` exposes `getTournamentFactory()` (`IDaveAppFactory`): the
@@ -28,6 +33,54 @@
   tens. The asset's parameters provider, and every contract deployed from
   it, moves address. The three-level test table that CI and local tests run
   keeps its 25 and 150 blocks.
+
+### Node
+
+- SIGTERM and SIGINT end the node at once with status 0, as a crash would;
+  the workers are no longer drained, and a restart resumes as after any
+  crash. A stop timeout needs no room for a drain. A worker that fails ends
+  the process at once with its own status. The supervisor policy is
+  unchanged and is now stated in one place in the README.
+- A revert-protecting relay is recommended on Ethereum L1 as cost
+  protection, no longer described as required: without one the node stays
+  correct but pays for each honest step another transaction copies first.
+  The startup notice for a missing `--blockchain-http-submit-endpoint` is
+  INFO, not WARN.
+- A call whose gas estimate fails for any reason is skipped and planned
+  again on the next tick; the 15M gas limit it used to be sent with is gone.
+  A join the signer cannot fund now pages after 5 minutes instead of on its
+  first tick.
+- A read-only template image fails the first start with exit 1 and names
+  `--template-path`, instead of exit 30.
+- A snapshot directory that has vanished is reported and pages after 5
+  minutes, instead of a panic (exit 101) for the runner or a re-crossing
+  for a dispute; rebuild the data directory. The node no longer re-proves
+  its stored settlement proofs on every read: DaveConsensus checks them at
+  staging.
+- A provider whose latest head lags its finalized one no longer fails the
+  dispute's tick: the node observes at the finalized head.
+- A child tournament is joined once its creation is finalized, with no
+  second read of every standing; one whose creation finalizes during a long
+  commitment build is joined a polling interval later than before.
+- Ingestion errors that may come from missing logs name their remedy (a
+  complete provider, or a rebuilt data directory) in the error itself, and a
+  seal that ends below the stored inputs names both possible causes. The
+  dispute's planning errors no longer print a cause twice, and an overdue
+  settlement step or refund names its own cost instead of a dispute clock.
+
+### For developers
+
+- The prototype commitment builder in `cartesi-rollups/node/tests/common` is
+  retired; a real-machine test compares the dispute facade with a tree built
+  from an independent scratch replay. The Lua client and the Solidity step
+  remain the cross-implementation oracles.
+- `just check` does not run the node's anvil and real-machine suites:
+  `just test-node-harness` and `just test-engine-machine`, now named in
+  AGENTS.md.
+- The e2e `stf_all` scenario runs the two epochs nothing else reaches, and
+  `simple` asserts the transition its dispute seals on.
+- The `measure` example's stress profile, its `--profile` flag and
+  `just measure-stress` are gone, with the stale stress report.
 
 ## v3.0.0-beta.1
 
