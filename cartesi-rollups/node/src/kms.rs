@@ -8,9 +8,8 @@ use aws_sdk_kms::Client;
 
 use crate::provider::REQUEST_TIMEOUT;
 
-/// A signer over an existing KMS key; `Some(chain_id)` makes its
-/// signatures EIP-155.
-pub async fn kms_signer(
+/// A signer over an existing KMS key, signing EIP-155 for `chain_id`.
+pub(crate) async fn kms_signer(
     key_id: String,
     chain_id: ChainId,
     region: Option<&str>,
