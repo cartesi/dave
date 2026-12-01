@@ -85,6 +85,9 @@ truth.
   All steps run inside one `newDaveApp` call, so there is no
   partial-completion window; `calculateDaveAppAddress` predicts both
   addresses for configuration (see the permissionless-creation non-claim).
+  `getTournamentFactory` names the tournament factory every pair's
+  consensus is bound to, so a deployer can read the parameter table before
+  sending `newDaveApp`.
 - `src/ISentryErrors.sol` - sentry error selectors.
 
 ## Invariants to protect

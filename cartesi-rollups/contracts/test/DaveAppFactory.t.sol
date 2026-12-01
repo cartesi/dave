@@ -96,6 +96,12 @@ contract DaveAppFactoryTest is ConsensusTestUtils {
         _settlementCallbackReceiver = new SettlementCallbackReceiver();
     }
 
+    /// @notice The factory names its tournament factory before any pair
+    /// exists; `_testNewDaveAppSuccess` checks a pair's consensus got it.
+    function testGetTournamentFactory() external view {
+        assertEq(address(_daveAppFactory.getTournamentFactory()), address(_tournamentFactory));
+    }
+
     function testNewDaveApp(
         bytes32 templateHash,
         uint64 claimStagingPeriod,
@@ -1425,6 +1431,7 @@ contract DaveAppFactoryTest is ConsensusTestUtils {
         assertEq(address(daveConsensus.getInputBox()), address(_contracts.core.inputBox));
         assertEq(address(daveConsensus.getApplicationContract()), address(appContract));
         assertEq(address(daveConsensus.getTournamentFactory()), address(_tournamentFactory));
+        assertEq(address(daveConsensus.getTournamentFactory()), address(_daveAppFactory.getTournamentFactory()));
         assertEq(daveConsensus.getClaimStagingPeriod(), claimStagingPeriod);
         assertEq(daveConsensus.getSentryManager(), sentryManager);
         assertEq(_getSentries(daveConsensus), sentries);

@@ -7,6 +7,8 @@ import {WithdrawalConfig} from "cartesi-rollups-contracts-3.0.0/src/common/Withd
 import {IApplication} from "cartesi-rollups-contracts-3.0.0/src/dapp/IApplication.sol";
 import {IApplicationFactoryErrors} from "cartesi-rollups-contracts-3.0.0/src/dapp/IApplicationFactoryErrors.sol";
 
+import {ITournamentFactory} from "prt-contracts/ITournamentFactory.sol";
+
 import {IDaveConsensus} from "./IDaveConsensus.sol";
 import {ISentryErrors} from "./ISentryErrors.sol";
 
@@ -18,6 +20,13 @@ interface IDaveAppFactory is IApplicationFactoryErrors, ISentryErrors {
     /// @param appContract The application contract
     /// @param daveConsensus The Dave consensus contract
     event DaveAppCreated(IApplication appContract, IDaveConsensus daveConsensus);
+
+    /// @notice Get the tournament factory every consensus deployed by this
+    /// factory instantiates its root tournaments from.
+    /// @dev It is what `IDaveConsensus.getTournamentFactory` returns for a
+    /// pair, readable before the pair exists: a deployer can check the
+    /// tournament parameters its validators play before sending `newDaveApp`.
+    function getTournamentFactory() external view returns (ITournamentFactory);
 
     /// @notice Deploy a new Dave-App pair deterministically.
     /// @param templateHash The application template hash
