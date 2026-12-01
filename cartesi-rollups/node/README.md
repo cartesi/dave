@@ -389,15 +389,15 @@ Options:
 
   Docker and Kubernetes restart any failure status (unless Kubernetes v1.35+
   restart rules filter it), so alert on a last exit of 30 or 40.
-- The exit status says why the node stopped: 0 a requested stop; 1 any other
-  error (restart); 2 a usage error; 30 terminal, when a flag, the seed image,
-  the deployment or the settled chain disagrees with the node, or the
-  application is foreclosed in finalized state and defense and bond recovery
-  are complete (do not restart: an operator must act); 40 the data directory
-  was built under another store format, commitment semantics, emulator,
-  consensus or tournament geometry (start a fresh one beside it, as above);
-  101 a panic (restart with backoff and page, since a loop means a bug or
-  corrupt local state). A 101 loop at a snapshot-root assert, or a paged
+- The exit status says why the node stopped (the bullet above says which to
+  restart and page): 0 a requested stop; 1 any other error; 2 a usage error;
+  30 terminal, when a flag, the seed image, the deployment or the settled
+  chain disagrees with the node, or the application is foreclosed in
+  finalized state and defense and bond recovery are complete (an operator
+  must act); 40 the data directory was built under another store format,
+  commitment semantics, emulator, consensus or tournament geometry (start a
+  fresh one beside it, as above); 101 a panic (a loop means a bug or corrupt
+  local state). A 101 loop at a snapshot-root assert, or a paged
   error that a snapshot directory's files cannot be read, means corrupt local
   state: rebuild the data directory beside it as for 40, never delete a row
   or a snapshot directory alone, which a replay would adopt again. A
