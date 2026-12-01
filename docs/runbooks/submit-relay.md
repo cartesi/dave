@@ -3,10 +3,12 @@
 This runbook qualifies a relay for the node's
 `--blockchain-http-submit-endpoint`: it states what the relay must do and
 why, measures a candidate with `cast` and a dedicated key, and keeps the dated
-results. The node requires a relay only once one passes here
-([node-architecture.md](../node-architecture.md), Mutation scheduling); until
-then it recommends one and warns at startup without one. Rerun it when a
-relay announces a change and before a release that recommends one.
+results. The node recommends a relay on L1 as cost protection against paid
+reverts, and logs at startup without one
+([node-architecture.md](../node-architecture.md), Mutation scheduling); since
+each hold draws on the dispute's clock past G, a relay that frees a held
+nonce quickly is preferred. Rerun it when a relay announces a change and
+before a release.
 
 No node code takes part. What the lane does with each answer a relay can give
 is pinned by the tests in `cartesi-rollups/node/src/provider.rs`; what is

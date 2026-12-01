@@ -1044,9 +1044,10 @@ The same openness lets an adversary who orders transactions land an identical
 copy of every honest action first. Protocol state is unaffected, and the
 copy's refund comes from the pool, but the honest copy reverts at the honest
 party's expense, up to the EIP-7623 floor of a maximum-input leaf proof
-(about 3.76M gas), with no extra bond for the adversary. A production node
-therefore submits through a revert-protecting endpoint
-(node-architecture.md, transaction submission;
+(about 3.76M gas), with no extra bond for the adversary. The copy still
+makes the move, so this is a slow drain on the honest signer, not a loss of
+defense; the node recommends a revert-protecting endpoint on L1 as cost
+protection (node-architecture.md, transaction submission;
 reviews/2026-10-13-prt-cyber-verification, L-06).
 
 Each tournament clone uses its own transient reentrancy lock around

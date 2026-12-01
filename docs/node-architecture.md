@@ -895,12 +895,17 @@ the reverts of steps another won, a reverted leaf proof's calldata included.
 An adversary who orders transactions can impose the same cost on every honest
 action by landing an identical copy first, up to the EIP-7623 floor of a
 maximum-input leaf proof, about 3.76M gas, at no extra bond
-(reviews/2026-10-13-prt-cyber-verification, L-06). A revert-protecting
-endpoint behind `--blockchain-http-submit-endpoint` avoids that cost. The node
-recommends one and warns at startup without one, on any chain but anvil's; it
-will require one only once a relay passes
-[runbooks/submit-relay.md](runbooks/submit-relay.md), and until then a
-production deployment should treat it as required.
+(reviews/2026-10-13-prt-cyber-verification, L-06). On L1 a copy can also pay
+for itself: the refund pays whoever lands a step, and its slack can exceed a
+copier's cost (prt-refund-accounting.md), so copies may come from
+opportunists as well. The copy still makes the move, so without a relay this
+is a slow drain on the signer, a degradation and not a loss of defense. A
+revert-protecting relay behind `--blockchain-http-submit-endpoint` avoids
+that cost, and the node recommends one on L1 as cost protection, logging at
+startup when there is none, on any chain but anvil's. A relay has a cost of
+its own, a held nonce (below), so one that frees a held nonce quickly is
+preferred; on an L2 without a public mempool, and on testnets, where no
+known relay includes, one is usually unnecessary.
 
 A slot the pool turns down on price is signed once more at the quote's max
 fee with the tip raised to it. geth replaces only on 10% more of both fees,
@@ -938,7 +943,8 @@ queues behind it (todo.md, the timeout-claim item). Each such occurrence lands
 the next action up to the hold R later, about R + one polling interval +
 inclusion - G beyond G, drawn from C: about 40 s with Flashbots' default 25
 blocks. The draw is bounded by R and documented rather than engineered away,
-so the lane stays stateless; a relay whose hold has no bound does not qualify.
+so the lane stays stateless: a relay that frees a held nonce well within G
+draws nothing, and one whose hold has no bound does not qualify.
 
 The signer must be exclusive to one node instance. A pool admits a batch only
 while the balance covers every gas limit at its max fee plus its value, join

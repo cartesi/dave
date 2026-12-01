@@ -58,28 +58,36 @@ The executable will appear at:
 Running the node requires an Ethereum JSON-RPC gateway and a funded wallet.
 Reads use `--blockchain-http-endpoint`, on the chain `--blockchain-id` names;
 neither has a default. Raw signed transactions use
-`--blockchain-http-submit-endpoint`, which defaults to the read endpoint and
-may instead name a private relay with revert protection: honest nodes that
-share a commitment race on every step, and without it each pays for its
-reverted copies of the steps another node landed first, as it does for an
-adversary's copies (up to about 3.76M gas for a leaf proof). A relay must:
+`--blockchain-http-submit-endpoint`, which defaults to the read endpoint. On
+Ethereum L1, point it at a private relay with revert protection, as cost
+protection. Without one the node stays correct, but each honest step that
+another transaction copies and lands first costs the node a reverted
+transaction (up to about 3.76M gas for a leaf proof): an adversary's copy, an
+honest node's that shares the commitment, or an opportunist's, since the
+refund pays whoever lands a step and its slack can make copying profitable
+on L1. The copy still makes the move, so this is a slow drain on the signer,
+not a loss of defense. A relay has a cost of its own: a transaction that can
+no longer succeed holds its nonce for the relay's hold, which delays the
+node's next action and, past the 5-minute response window, draws on the
+dispute's censorship budget. On an L2 without a public mempool, and on
+testnets, where no known relay includes, a relay is usually unnecessary. A
+relay must:
 
 1. not land reverting transactions;
 2. reach builders that cover most blocks;
-3. free a nonce it holds within 5 minutes, the response window: admit a
-   different transaction at that nonce, which the node's next tick sends, or
-   drop a held transaction that can no longer succeed. Each hold delays the
-   node's next action by the hold plus a polling interval and an inclusion,
-   so a hold near 5 minutes already draws on the dispute's censorship budget
-   (about 40 s at the default polling interval), and a relay with no bound on
-   the hold does not qualify;
+3. free a nonce it holds quickly, well within 5 minutes, the response
+   window: admit a different transaction at that nonce, which the node's next
+   tick sends, or drop a held transaction that can no longer succeed. Each
+   hold delays the node's next action by the hold plus a polling interval and
+   an inclusion, so a hold near 5 minutes already draws on the dispute's
+   censorship budget (about 40 s at the default polling interval), and a
+   relay with no bound on the hold does not qualify;
 4. answer `eth_chainId` with the node's chain: the node asks at every start
    and does not start (exit 1) while the relay does not answer.
 
 No relay has passed the qualification in
-[docs/runbooks/submit-relay.md](../../docs/runbooks/submit-relay.md) yet, so
-the node does not require one, though a production deployment should use
-one. What the candidates document, read 2026-10-15 and unmeasured until the
+[docs/runbooks/submit-relay.md](../../docs/runbooks/submit-relay.md) yet.
+What the candidates document, read 2026-10-15 and unmeasured until the
 runbook records results:
 
 - Flashbots Protect (settings guide, updated 2026-05-12): no reverts land by
@@ -102,8 +110,8 @@ chain (exit 30) or one that does not answer (exit 1, retried by the
 supervisor). An endpoint must omit `error` from a successful JSON-RPC
 response: alloy, like go-ethereum since v1.17.5, rejects `"error": null`, and
 the failure quotes the response. Without a separate submit endpoint, on any
-chain but anvil's, it warns once at startup that transactions go to the read
-endpoint's public pool. The signer must be exclusive to one node process
+chain but anvil's, it notes once at startup that honest calls copied first
+pay for their reverts. The signer must be exclusive to one node process
 because the node owns its nonce sequence. Each tick batches the applicable
 dispute or cleanup action, settlement step, and all available bond
 recoveries at consecutive nonces from the latest mined count. The next tick
@@ -240,8 +248,9 @@ and the floor about 3.34 ETH. A join whose bond alone exceeds the balance
 fails its estimate and is not sent: it logs a warning each tick and an error
 once it has been planned for 5 minutes. Above the work-price cap an action's
 refund falls short of its cost, and a replaced transaction pays its whole max
-fee, so a long dispute during a fee spike draws the balance down: the per-tick
-error is the signal to top up. A sentry's claim follows the dispute's call in
+fee, so a long dispute during a fee spike draws the balance down, as do
+reverted copies without a relay (above): the per-tick error is the signal to
+top up. A sentry's claim follows the dispute's call in
 its batch and reserves about 0.73M gas at the max fee: a balance short by
 that much gets the claim refused and the dispute's call admitted. These are
 Ethereum L1 numbers from `Bond.sol`,
