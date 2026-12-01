@@ -466,7 +466,7 @@ against settlement.
   was three blockchain_reader tests waiting out anvil interval
   mining and 1 s polls; they are event-driven now - automine plus
   explicit anvil_mine to advance finality - and the whole lib suite
-  runs in under 2 s.)
+  then ran in under 2 s.)
 - Harness hygiene: the `_oracle` cleanup warnings. (The machine
   wrapper's snapshot-litter default was fixed 2026-07-10: snapshots
   now default to the run-local `_machine_scratch` - see
