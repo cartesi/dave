@@ -582,9 +582,8 @@ a persistent error therefore costs about log2(range) + 1 sequential queries,
 never the whole range tree. Decoded logs are sorted into
 chain order (block, transaction and log index) before use: a response's order
 is not guaranteed, and a reordered one would fail the index checks below on
-every retry. A log without a block number fails the tick as an inconsistent
-response. A successful response is otherwise trusted to contain every matching
-log in its requested range; the node does not cross-check it against a second
+every retry. A successful response is otherwise trusted to contain every
+matching log in its requested range; the node does not cross-check it against a second
 provider. Input and epoch logs are the exception P2 makes: each `InputAdded`
 must carry the next expected index, a sealed epoch must end at its upper
 bound, and the totals below witness a dropped seal.

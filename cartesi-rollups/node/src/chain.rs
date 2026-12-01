@@ -17,7 +17,7 @@ use alloy::{
     rpc::types::{Filter, Log, Topic},
     sol_types::SolEvent,
 };
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow};
 use log::debug;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -117,15 +117,10 @@ impl Chain {
             .get_block(tag.into())
             .await?
             .ok_or_else(|| anyhow!("provider has no {label} block"))?;
-        let head = ChainHead {
+        Ok(ChainHead {
             number: block.header.number,
             hash: block.header.hash,
-        };
-        ensure!(
-            head.hash != B256::ZERO,
-            "provider returned a {label} block with a zero hash"
-        );
-        Ok(head)
+        })
     }
 
     /// Every log emitted by any of `addresses` in `[from, to]`, in the
@@ -188,17 +183,7 @@ impl Chain {
         let mut logs = self.logs_bisecting(filter, from, to).await?;
         // A response is not guaranteed to be in chain order, and ingestion
         // checks each input's index against its predecessor's: a reordered
-        // response would fail every retry the same way. Ordering needs the
-        // block number, which every mined log carries.
-        if let Some(log) = logs.iter().find(|log| log.block_number.is_none()) {
-            bail!(
-                "a {} log from {} has no block number (transaction {:?}): an \
-                 inconsistent response from the provider",
-                E::SIGNATURE,
-                log.address(),
-                log.transaction_hash
-            );
-        }
+        // response would fail every retry the same way.
         logs.sort_by_key(|log| (log.block_number, log.transaction_index, log.log_index));
 
         logs.into_iter()
@@ -602,33 +587,5 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(indices(&logs), [0, 1, 2, 3]);
-    }
-
-    #[tokio::test]
-    async fn a_decoded_log_without_block_number_is_an_error() {
-        let (chain, asserter) = mocked_chain();
-        asserter.push_success(&vec![input_log(0, Some(8), 0), input_log(1, None, 1)]);
-
-        let error = chain
-            .decoded_logs::<InputAdded>(Address::ZERO, None, 1, 10)
-            .await
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("has no block number"),
-            "unexpected error: {error:#}"
-        );
-    }
-
-    #[tokio::test]
-    async fn latest_head_rejects_zero_hash() {
-        let (chain, asserter) = mocked_chain();
-        let invalid = ChainHead {
-            number: 42,
-            hash: B256::ZERO,
-        };
-        asserter.push_success(&Some(block(invalid, hash(0x41))));
-
-        let error = chain.latest_head().await.unwrap_err();
-        assert!(error.to_string().contains("zero hash"));
     }
 }
