@@ -959,10 +959,12 @@ idle stretch costs one captured cycle per stratum span (at most 256 per
 build), folded spans cost no machine work; a join
 replays the disputed input's prefix once for the build and once per stored
 fanout stratum, five times at height 38, within the measured overhead).
-Before releases and hot-path changes, `just measure-node-vs-emulator` times a
-cold join and a deep proof against the emulator on the same host, with peak
-RSS and disk (docs/measurements/node-vs-emulator.md). At runtime the Hero
-logs each action's preparation time, commitment builds included.
+`just measure-node-vs-emulator` times a cold join and a deep proof against
+the emulator on the same host, with peak RSS and disk
+(docs/measurements/node-vs-emulator.md). Its last run was on emulator v0.22,
+on macOS; a run with the pinned emulator on validator-grade hardware is due
+(docs/todo.md). At runtime the Hero logs each action's preparation time,
+commitment builds included.
 
 ## Known debts
 
