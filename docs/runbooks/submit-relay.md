@@ -228,7 +228,7 @@ the endpoint's answer to that newest send (`SendVerdict` in
   the endpoint's text, and a bare "transaction underpriced" there is a
   full pool or a minimum tip, another condition than `Outbid`.
 
-The seventh verdict, `Reverts`, is never the page's: such a call was not
+The seventh verdict, `NotSent`, is never the page's: such a call was not
 sent, and the ERROR reads "its estimate at latest fails" in the verdict's
 place.
 
