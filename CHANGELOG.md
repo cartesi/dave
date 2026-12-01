@@ -2,11 +2,6 @@
 
 ## Unreleased
 
-A simplification of the node: guards that re-checked what the provider, the
-local disk, the contracts or the operator already ensure are removed, and
-every stop is now a crash. What an honest node computes and submits does
-not change, and data directories from v3.0.0-beta.1 stay valid.
-
 ### Contracts
 
 - `DaveAppFactory` exposes `getTournamentFactory()` (`IDaveAppFactory`): the
@@ -36,6 +31,12 @@ not change, and data directories from v3.0.0-beta.1 stay valid.
 
 ### Node
 
+A simplification of the node: guards that re-checked what the provider, the
+local disk, the contracts or the operator already ensure are removed, and
+every stop is now a crash. What an honest node computes, its commitments and
+proofs, does not change; when and whether it submits changes only as listed
+below. Data directories from v3.0.0-beta.1 stay valid.
+
 - SIGTERM and SIGINT end the node at once with status 0, as a crash would;
   the workers are no longer drained, and a restart resumes as after any
   crash. A stop timeout needs no room for a drain. A worker that fails ends
@@ -60,8 +61,18 @@ not change, and data directories from v3.0.0-beta.1 stay valid.
 - A provider whose latest head lags its finalized one no longer fails the
   dispute's tick: the node observes at the finalized head.
 - A child tournament is joined once its creation is finalized, with no
-  second read of every standing; one whose creation finalizes during a long
-  commitment build is joined a polling interval later than before.
+  second read of every standing. After a long commitment build every
+  dispute action, not only a join, is planned from the view taken before
+  the build: a child whose creation finalizes meanwhile is joined, and a
+  reorg that drops the node's own move is answered, a polling interval
+  later than before.
+- A sentry's claim is sent while the epoch is unaccepted, also past the
+  claim staging period, so its dissent stays on chain ahead of acceptance.
+- Foreclosure is read once per dispute tick, ahead of the consensus step:
+  one more provider view per tick.
+- A second write of a boundary or settlement row (local damage) is an
+  ordinary error, retried and paged after 5 minutes, instead of being
+  absorbed when equal or panicking when not.
 - Ingestion errors that may come from missing logs name their remedy (a
   complete provider, or a rebuilt data directory) in the error itself, and a
   seal that ends below the stored inputs names both possible causes. The
