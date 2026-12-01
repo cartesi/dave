@@ -149,9 +149,8 @@ carry no backlog (reviews/README.md).
   the pre-audit items below, freeze and audit identity:
   [plans/audit-readiness.md](plans/audit-readiness.md).
   (prt/contracts/AGENTS.md)
-- Review contract code shaped for tests (`Deployment.s.sol`'s
-  `commitmentBudget` parameter, which only the devnet script uses), and say
-  that on-chain geometry validation is test-only. (prt-contract-testing.md)
+- Say that on-chain geometry validation is test-only.
+  (prt-contract-testing.md)
 - Write a deployment runbook: chains, parameters, broadcast, address
   verification against the release asset, post-deploy checks.
   (build-system.md, deployment generations)

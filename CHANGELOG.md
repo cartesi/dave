@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Contracts
+
+- `DaveAppFactory` exposes `getTournamentFactory()` (`IDaveAppFactory`): the
+  tournament factory every pair's consensus instantiates its root
+  tournaments from, readable before a pair exists, so a deployer can check
+  the parameter table before sending `newDaveApp`. An added view; the
+  factory's deterministic address moves.
+- Devnets (chains 31337 and 13370) are modeled at 1 s blocks instead of
+  12 s. A devnet has no block time of its own, and local chains mine about
+  a block per second or on demand. On the release's `-anvil-` asset an
+  action now has 300 blocks to land and a leaf commitment 7,200 blocks to
+  be built, and an epoch settles no sooner than 8,400 blocks after it
+  seals: at a block per second, the wall-clock budgets of every other
+  chain. The old 600 blocks were 10 minutes there, for a build that takes
+  tens. The asset's parameters provider, and every contract deployed from
+  it, moves address. The three-level test table that CI and local tests run
+  keeps its 25 and 150 blocks.
+
 ## v3.0.0-beta.1
 
 A new deployment generation: every contract is recompiled, the state

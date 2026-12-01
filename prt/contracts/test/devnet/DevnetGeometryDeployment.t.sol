@@ -42,7 +42,8 @@ contract DevnetGeometryDeploymentTest is Test {
             TournamentParameters memory row =
                 provider.tournamentParameters(level);
             assertEq(row.levels, 3);
-            // 12 s blocks: 5 minutes and 30 minutes.
+            // Block counts of the test table's own, whatever block time the
+            // registry models for the devnet.
             assertEq(Time.Duration.unwrap(row.responseBudget), 25);
             assertEq(Time.Duration.unwrap(row.commitmentBudget), 150);
         }

@@ -826,7 +826,11 @@ tournament geometry, since a generated geometry is only valid for a `T` at
 least the one it was generated against. `ArbitrationConstants.COMMITMENT_BUDGET`
 is 120 minutes, double the 60 the canonical two-level table was derived at.
 The devnet that CI and local tests run keeps a three-level test table, with
-its own 30 minutes (`DevnetGeometryDeployment`). The root allowance holds the
+clocks of its own stated in blocks, 25 to land an action and 150 to build
+(`DevnetGeometryDeployment`). A devnet has no block time of its own, so the
+registry models devnets at 1 s: the canonical table deployed there keeps
+every other chain's wall-clock budgets when it mines a block per second.
+The root allowance holds the
 root join's inclusion, the in-flight reserve, and one delegation per inner
 level on a correct commitment's active path; each child return refunds its
 delegation. On Ethereum mainnet the canonical table gives one week plus 140

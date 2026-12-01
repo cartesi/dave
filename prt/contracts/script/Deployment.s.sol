@@ -5,9 +5,7 @@ pragma solidity ^0.8.8;
 
 import {BaseDeploymentScript} from "./BaseDeploymentScript.sol";
 
-import {ArbitrationConstants} from "src/arbitration-config/ArbitrationConstants.sol";
 import {CanonicalTournamentParametersProvider} from "src/arbitration-config/CanonicalTournamentParametersProvider.sol";
-import {ClockBudgets} from "src/arbitration-config/ClockBudgets.sol";
 import {CartesiStateTransition} from "src/state-transition/CartesiStateTransition.sol";
 import {Tournament} from "src/tournament/Tournament.sol";
 import {MultiLevelTournamentFactory} from "src/tournament/factories/MultiLevelTournamentFactory.sol";
@@ -127,12 +125,17 @@ contract DeploymentScript is BaseDeploymentScript {
     /// not start there. Fee: refunds price execution gas only (a `gasleft`
     /// delta plus intrinsic and calldata units, at a capped gas price), so an
     /// L2's parent-chain data fee is not refunded.
+    /// A devnet has no block time of its own: whoever runs it picks the
+    /// cadence, and local chains mine about a block per second or on demand.
+    /// So devnets are modeled at 1 s. Under a slower model every block budget
+    /// would be shorter in wall time than the work it covers, since a
+    /// commitment build does not speed up with the chain.
     function _registerChains() internal {
         _registerChain(1, ChainKind.MAINNET, Milliseconds.wrap(12000));
         _registerChain(10, ChainKind.MAINNET, Milliseconds.wrap(2000));
         _registerChain(8453, ChainKind.MAINNET, Milliseconds.wrap(2000));
-        _registerChain(13370, ChainKind.DEVNET, Milliseconds.wrap(12000));
-        _registerChain(31337, ChainKind.DEVNET, Milliseconds.wrap(12000));
+        _registerChain(13370, ChainKind.DEVNET, Milliseconds.wrap(1000));
+        _registerChain(31337, ChainKind.DEVNET, Milliseconds.wrap(1000));
         _registerChain(42161, ChainKind.MAINNET, Milliseconds.wrap(12000));
         _registerChain(84532, ChainKind.TESTNET, Milliseconds.wrap(2000));
         _registerChain(421614, ChainKind.TESTNET, Milliseconds.wrap(12000));
@@ -204,45 +207,23 @@ contract DeploymentScript is BaseDeploymentScript {
     }
 
     /// @notice The canonical provider's constructor arguments for the current
-    /// chain; the provider takes its commitment budget from the geometry.
+    /// chain: its block time, its kind's censorship budget, and the inclusion
+    /// budget. The provider takes its commitment budget from the geometry.
     /// @dev Should be called after `_registerChains` and `_registerChainKinds`.
     function _canonicalProviderArguments()
         internal
         view
         returns (bytes memory)
     {
-        ClockBudgets.Model memory clocks = _getClockModel(
-            Seconds.wrap(ArbitrationConstants.COMMITMENT_BUDGET)
-        );
         return abi.encode(
-            clocks.blockMilliseconds,
-            clocks.censorshipSeconds,
-            clocks.inclusionSeconds
+            Milliseconds.unwrap(_getCurrentChainInfo().avgBlockTime),
+            Seconds.unwrap(_getCurrentChainKindInfo().censorshipBudget),
+            Seconds.unwrap(_getInclusionBudget())
         );
     }
 
     /// @notice The time for one action to land, on every chain.
     function _getInclusionBudget() internal pure returns (Seconds) {
         return Seconds.wrap(5 minutes);
-    }
-
-    /// @notice The clock model for the current chain and a geometry's
-    /// commitment budget; providers derive their block budgets from it.
-    /// @dev Should be called after `_registerChains` and `_registerChainKinds`.
-    function _getClockModel(Seconds commitmentBudget)
-        internal
-        view
-        returns (ClockBudgets.Model memory)
-    {
-        return ClockBudgets.Model({
-            blockMilliseconds: Milliseconds.unwrap(
-                _getCurrentChainInfo().avgBlockTime
-            ),
-            censorshipSeconds: Seconds.unwrap(
-                _getCurrentChainKindInfo().censorshipBudget
-            ),
-            inclusionSeconds: Seconds.unwrap(_getInclusionBudget()),
-            commitmentSeconds: Seconds.unwrap(commitmentBudget)
-        });
     }
 }

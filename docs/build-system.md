@@ -55,7 +55,8 @@ modules (`just <module>::<recipe>`, see `just --list`).
    stale, or mixed one. Release archives preserve the same three-part unit.
    `DEVNET_GEOMETRY` selects the tournament table the bundle deploys. The
    default, `three-level`, serves a three-level test table (`[44, 27, 0]` /
-   `[48, 17, 27]` at `T = 30 minutes`) through a test-only provider and a
+   `[48, 17, 27]`, with 25 blocks to land an action and 150 to build)
+   through a test-only provider and a
    devnet-only PRT script, leaving production scripts untouched; CI and local
    tests run it whatever the canonical geometry is, for the reasons in
    [test-harness.md](test-harness.md). `canonical` runs the production
