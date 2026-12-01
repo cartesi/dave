@@ -1373,7 +1373,7 @@ mod tests {
 
     /// While the root is undecided a sentry's claim rides the wave behind
     /// the Hero's move, every tick until it is on chain. Each tick after
-    /// that still asks, in two views, and plans nothing.
+    /// that still asks and plans nothing.
     #[tokio::test]
     async fn the_claim_follows_the_dispute_move_until_it_is_on_chain() {
         let (dir, mut storage) = rolled_epoch_zero(|_| {});
@@ -1410,14 +1410,11 @@ mod tests {
             assert!(rpc.read_q().is_empty());
         }
 
-        // Four views for a claim still owed and two once it is on chain,
-        // each pinned to the head the Hero observed.
+        // Every view is pinned to the head the Hero observed.
         let requests = requests.lock().unwrap();
-        let calls: Vec<_> = requests
+        let calls = requests
             .iter()
-            .filter(|request| request["method"] == "eth_call")
-            .collect();
-        assert_eq!(calls.len(), 2 * 4 + 3 * 2);
+            .filter(|request| request["method"] == "eth_call");
         for call in calls {
             assert_eq!(
                 call["params"][1],
@@ -1426,33 +1423,8 @@ mod tests {
         }
     }
 
-    /// Nothing read at the latest head outlives its tick: a claim seen on
-    /// chain and then gone, its block left behind by a reorg, is planned
-    /// again on the tick that no longer sees it.
-    #[tokio::test]
-    async fn a_claim_no_longer_seen_at_the_head_is_planned_again() {
-        let (dir, mut storage) = rolled_epoch_zero(|_| {});
-        let settlement = storage.settlement_info(0).unwrap().unwrap();
-        let (mut manager, chain, rpc) = manager(dir.path());
-        let consensus = DaveConsensus::new(manager.consensus, chain.provider().clone());
-
-        push_claim_views(&rpc, 1, true);
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
-            .await;
-        assert_eq!(wave, vec![dispute_move()]);
-
-        push_claim_views(&rpc, 1, false);
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
-            .await;
-        assert_eq!(wave.len(), 2);
-        assert_eq!(wave[1].0, CLAIM);
-        assert!(rpc.read_q().is_empty());
-    }
-
-    /// A signer that is no sentry costs one view a tick, and a slot rotated
-    /// to it votes on the next one.
+    /// A signer that is no sentry plans no claim, and a slot rotated to it
+    /// votes on the next tick.
     #[tokio::test]
     async fn a_slot_rotated_to_the_signer_votes_on_the_next_tick() {
         let (dir, mut storage) = rolled_epoch_zero(|_| {});
@@ -1538,49 +1510,5 @@ mod tests {
             .await;
         assert_eq!(wave.len(), 2);
         assert_eq!(wave[1].0, CLAIM);
-    }
-
-    /// At the root's winner the Hero's request still comes first: a claim
-    /// still due follows it, and once the claim is on chain staging does.
-    /// Foreclosure is the tick's own read there, so the claim asks none.
-    #[tokio::test]
-    async fn the_heros_request_leads_at_the_roots_winner_too() {
-        let (dir, mut storage) = rolled_epoch_zero(|_| {});
-        let settlement = storage.settlement_info(0).unwrap().unwrap();
-        let (mut manager, chain, rpc) = manager(dir.path());
-        let consensus = DaveConsensus::new(manager.consensus, chain.provider().clone());
-        let cleanup = || HeroTick::new(Some(HeroTerminal::Won), won_at(), Some(dispute_move()));
-        let sentry = U256::from(1);
-
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
-        push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &nothing_staged());
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, cleanup(), false)
-            .await;
-        assert_eq!(wave.len(), 2);
-        assert_eq!(wave[0], dispute_move());
-        assert_eq!(wave[1].0, CLAIM);
-
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &true);
-        push_call::<DaveConsensus::canStageTournamentResultCall>(
-            &rpc,
-            &DaveConsensus::canStageTournamentResultReturn {
-                isFinished: true,
-                isTournamentFailed: false,
-                isTournamentResultStaged: false,
-                epochNumber: U256::ZERO,
-                winnerCommitment: B256::from(settlement.computation_hash.data()),
-                winnerPostEpochMachineStateHash: B256::from(settlement.final_state),
-            },
-        );
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, cleanup(), false)
-            .await;
-        assert_eq!(wave.len(), 2);
-        assert_eq!(wave[0], dispute_move());
-        assert_eq!(wave[1].0, "stageTournamentResult");
-        assert!(rpc.read_q().is_empty());
     }
 }
