@@ -506,6 +506,8 @@ mod tests {
         descriptor: TournamentDescriptor,
         commitment: Digest,
         match_id: MatchID,
+        // Last, so the store closes before its directory goes.
+        _dir: tempfile::TempDir,
     }
 
     fn digest(byte: u8) -> Digest {
@@ -590,7 +592,7 @@ mod tests {
         side: MatchSide,
         build_live: impl FnOnce(&mut DisputeSource<ToyFactory>, &LevelCoords) -> LiveMatch,
     ) -> Fixture {
-        let (_dir, mut source) = source();
+        let (dir, mut source) = source();
         let initial_hash = ToyStf::hash_of(0);
         let descriptor = descriptor(ROOT, 0, kind, initial_hash, U256::ZERO, log2_stride, height);
         let coords = LevelCoords::new(0, U256::ZERO, log2_stride, height);
@@ -618,11 +620,12 @@ mod tests {
             descriptor,
             commitment,
             match_id,
+            _dir: dir,
         }
     }
 
     fn join_fixture() -> Fixture {
-        let (_dir, mut source) = source();
+        let (dir, mut source) = source();
         let initial_hash = ToyStf::hash_of(0);
         let descriptor = descriptor(
             ROOT,
@@ -651,6 +654,7 @@ mod tests {
                 commitment_one: Digest::ZERO,
                 commitment_two: Digest::ZERO,
             },
+            _dir: dir,
         }
     }
 
@@ -783,7 +787,7 @@ mod tests {
     }
 
     fn propagation_fixture(side: MatchSide) -> Fixture {
-        let (_dir, mut source) = source();
+        let (dir, mut source) = source();
         let root_initial = ToyStf::hash_of(0);
         let parent_descriptor = descriptor(ROOT, 0, NON_LEAF, root_initial, U256::ZERO, 3, 4);
         let parent_coords = LevelCoords::new(0, U256::ZERO, 3, 4);
@@ -831,6 +835,7 @@ mod tests {
             descriptor: parent_descriptor,
             commitment: parent_commitment,
             match_id: parent_match,
+            _dir: dir,
         }
     }
 
