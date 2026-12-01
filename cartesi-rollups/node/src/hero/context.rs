@@ -98,17 +98,17 @@ impl HeroContext {
 
             let (local_standing, next) = match tournament.position(&local_commitment) {
                 CommitmentPosition::NotJoined => (LocalCommitmentStanding::NotJoined, None),
-                CommitmentPosition::Candidate { .. } => {
+                CommitmentPosition::Candidate => {
                     // Guard against a provider omission outside the trust model.
                     // This call-site has no direct regression; the pure check
                     // and refold do.
                     check_candidate(address, local_commitment, standing)?;
                     (LocalCommitmentStanding::Candidate, None)
                 }
-                CommitmentPosition::Eliminated { reason, .. } => {
+                CommitmentPosition::Eliminated { reason } => {
                     (LocalCommitmentStanding::Eliminated { reason }, None)
                 }
-                CommitmentPosition::Engaged { match_, side, .. } => {
+                CommitmentPosition::Engaged { match_, side } => {
                     // For a delegated match this bounds the child by its parent
                     // before the next iteration computes the child's commitment;
                     // that ordering is what keeps a lying child out of the engine.

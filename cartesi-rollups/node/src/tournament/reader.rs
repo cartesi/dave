@@ -790,7 +790,7 @@ mod tests {
             child_tournament.descriptor(),
             descriptor(child, 1, TournamentKind::Leaf)
         );
-        assert!(child_tournament.commitment(&child_commitment).is_some());
+        assert!(child_tournament.joined(&child_commitment));
         assert!(matches!(
             dispute
                 .root()
@@ -923,8 +923,7 @@ mod tests {
                 dispute
                     .tournament(&tournament)
                     .unwrap()
-                    .commitment(&digest(byte))
-                    .is_some()
+                    .joined(&digest(byte))
             })
         };
         assert_eq!(commitments(grandchildren[0]), [true, false, false]);
@@ -1003,7 +1002,7 @@ mod tests {
         ] {
             let tournament = dispute.tournament(&child).unwrap();
             for byte in commitments {
-                assert!(tournament.commitment(&digest(byte)).is_some());
+                assert!(tournament.joined(&digest(byte)));
             }
         }
     }
@@ -1058,7 +1057,7 @@ mod tests {
         assert_eq!(head, finalized);
         assert!(matches!(
             solid.root().position(&commitment),
-            CommitmentPosition::Candidate { .. }
+            CommitmentPosition::Candidate
         ));
         assert!(asserter.read_q().is_empty());
     }
@@ -1103,7 +1102,7 @@ mod tests {
         let (observed_head, first) = reader.fetch_from_root(root).await.unwrap();
         assert_eq!(observed_head, first_latest);
         assert!(first.root().match_by_id_hash(&first_id.hash()).is_some());
-        assert!(first.root().commitment(&two).is_some());
+        assert!(first.root().joined(&two));
         assert!(reader.solid().unwrap().1.root().match_for(&one).is_none());
 
         asserter.push_success(&Some(block(finalized, B256::repeat_byte(0x40))));
@@ -1114,7 +1113,7 @@ mod tests {
         assert_ne!(first, second);
         assert!(second.root().match_by_id_hash(&second_id.hash()).is_some());
         assert!(second.root().match_by_id_hash(&first_id.hash()).is_none());
-        assert!(second.root().commitment(&two).is_none());
+        assert!(!second.root().joined(&two));
         assert_eq!(reader.solid().unwrap().0, finalized);
         assert!(asserter.read_q().is_empty());
 
@@ -1189,13 +1188,7 @@ mod tests {
         let (cold_head, cold_solid) = cold.solid().unwrap();
         assert_eq!(warm_head, cold_head);
         assert_eq!(warm_solid, cold_solid);
-        assert!(
-            cold_solid
-                .tournament(&child)
-                .unwrap()
-                .commitment(&digest(30))
-                .is_some()
-        );
+        assert!(cold_solid.tournament(&child).unwrap().joined(&digest(30)));
         assert_eq!(
             log_requests(&warm_requests),
             [(40, 41, 1), (42, 43, 1), (42, 43, 1)]
@@ -1324,7 +1317,7 @@ mod tests {
                 .1
                 .root()
                 .position(&id.commitment_one),
-            crate::tournament::dispute::CommitmentPosition::Candidate { .. }
+            crate::tournament::dispute::CommitmentPosition::Candidate
         ));
         let error = observer::check_candidate(
             root,
