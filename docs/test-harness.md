@@ -186,8 +186,9 @@ centralized in `test/e2e/rollups/dave/node.lua` (`root_commitment`,
 the blast radius - treat it as the interface and keep it thin.
 
 The same file owns the process lifecycle: `Dave:kill(signal)` (SIGKILL
-by default) and `Dave:respawn()`, which relaunches over the surviving state
-and appends to the same instance-specific node log.
+by default), `Dave:stop()`, which sends SIGTERM and requires the node to
+exit 0 within seconds, and `Dave:respawn()`, which relaunches over the
+surviving state and appends to the same instance-specific node log.
 `Dave:wait_log(pattern, offset)` blocks until the log matches;
 `Dave:find_log(pattern, offset)` is the non-blocking probe for use inside the
 sybil drive loop. Kill points are
@@ -226,8 +227,10 @@ the 2026-10-01 cut:
   one transition shape per epoch (see the coverage matrix below).
 - `stf_revert`: the full revert restore, the one shape whose position
   must be computed from the oracle at runtime (matrix below).
-- `chaos`: the `simple` dispute with the node SIGKILLed and respawned
-  on a seeded random cadence throughout.
+- `chaos`: the `simple` dispute with the node stopped and respawned on a
+  seeded random cadence throughout, by SIGTERM and SIGKILL in turn. Both
+  end the process at once; a SIGTERM must also exit 0 within seconds, the
+  only process-level check of the stop path.
   Reproduce or explore a seed with `CHAOS_SEED=<seed> just e2e echo
   chaos`. Qualified 2026-07-02 with five
   consecutive green runs (seeds 1-5, 6-8 kills each); runs in CI with
