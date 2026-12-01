@@ -107,16 +107,18 @@ pub async fn run(config: NodeConfig) -> Result<()> {
         })
     };
 
-    // Biased so a pending signal beats a ready worker exit.
+    // Biased so a stop signal never swallows a worker failure that arrives
+    // with it: the failure is logged and keeps its status. Whoever asked for
+    // the stop does not restart on either status.
     tokio::select! {
         biased;
+        r = machine_runner => Err(worker_failure("machine runner", r)),
+        r = blockchain_reader => Err(worker_failure("blockchain reader", r)),
+        r = epoch_manager => Err(worker_failure("epoch manager", r)),
         name = stop_signals.next() => {
             info!("{name} received, exiting");
             Ok(())
         }
-        r = machine_runner => Err(worker_failure("machine runner", r)),
-        r = blockchain_reader => Err(worker_failure("blockchain reader", r)),
-        r = epoch_manager => Err(worker_failure("epoch manager", r)),
     }
 }
 

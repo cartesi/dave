@@ -114,7 +114,21 @@ more to trust. A stop loses only work in flight: the runner's batch, which
 the restarted node replays; an action its tick prepared, which it prepares
 again from the cached commitments after its Hero refolds the live
 tournaments' logs; and a commitment build in progress, of which only a tall
-build's finished spans are kept.
+build's finished spans are kept. Like any crash, it can also orphan a
+snapshot directory whose rows a collection had just deleted.
+
+A worker's failure ends the process the same way: at once, without waiting
+for the other workers. So when the runner or the reader fails, the epoch
+manager's tick in flight is lost with it. In a restart loop that one of
+them causes, by failing on every start before the manager's first tick
+completes, the node sends nothing, and a live dispute draws on `C` until an
+operator repairs it; the loop pages (node README, supervisor policy). Under
+the drain the manager's tick in flight ran to its end after another
+worker failed. That was a side effect, partial (the Hero bailed from a
+crossing or a tall build) and untested, and it went with the drain. If a
+failure reachable from chain data is ever found in the runner or the
+reader, the remedy is a bounded grace for the manager in run(), not a
+drain.
 
 A restart cannot change what the node does. Every chain-visible action and
 every durable write is a function of finalized chain state, latest-head views
