@@ -643,9 +643,9 @@ The deadline-sensitive tournament reader holds one recursive, event-derived
 `Dispute` through finalized `F`, in memory only. Each tick extends every
 tournament's local event stream through `F`, one level of the tree at a time:
 the tournaments of a level share one multi-address `eth_getLogs` per 100
-addresses, a log from an address the level did not request, or from a block
-before its emitter's creation in the same harvest, fails the tick, and each
-tournament applies the events it emitted one at a time in log order.
+addresses, and each tournament applies the events it emitted one at a time in
+log order. A log is checked only for the block number and log index that
+order needs (P2).
 Only then does the tick replace the Solid value. The fold does not
 re-prove what the contracts guarantee, so it cannot stall on a sequence they
 can emit: it rejects only an event it cannot apply without guessing (an
@@ -675,11 +675,10 @@ event finalizes.
 After Solid advances, the reader samples latest `H`, deep-clones Solid, and
 extends the clone the same way over the numeric range `F + 1..H`. This latest
 quantum foam is used once and dropped. It is never promoted, reverse-applied,
-or compared with the previous tick. A tail log at `H`'s height must carry
-`H`'s hash, as a finalized log at `F` must carry `F`'s, so a tail served from
-another fork fails whenever `H` itself holds a tournament log. Ancestry below
-`H` is not proven, by decision: walking parent hashes would cost one header
-read per tail block, and a mixed tail is only a stale observation. A reorg or
+or compared with the previous tick. A latest head no higher than `F` (a
+lagging backend) adds no tail: the tick observes Solid at `F`. The tail is not
+proven to descend from Solid, by decision: the endpoint is trusted to serve
+one chain, and a reorg between its reads leaves a stale observation. A reorg or
 mixed tail may reject the working tree, delay one action, or propose a stale
 mutation. Every stale call either reverts, and the lane skips it at
 estimation, or is still this commitment's correct move, except a join (below);

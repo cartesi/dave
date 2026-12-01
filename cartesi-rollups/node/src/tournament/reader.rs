@@ -9,13 +9,9 @@
 //! finalized history from the root's creation block, so a restart runs the cold
 //! path and cannot inherit a bad prefix from disk.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use alloy::{
-    primitives::{Address, B256},
-    rpc::types::Log,
-    sol_types::SolEvent,
-};
+use alloy::{primitives::Address, rpc::types::Log, sol_types::SolEvent};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use cartesi_prt_contracts::tournament as bindings;
 
@@ -90,33 +86,17 @@ impl StateReader {
 
         let latest = self.chain.latest_head().await?;
         let solid = self.solid.as_ref().expect("advancing Solid initializes it");
-        ensure!(
-            latest.number >= solid.head.number,
-            "latest head {} is behind finalized Solid {}",
-            latest.number,
-            solid.head.number
-        );
-        if latest.number == solid.head.number {
-            ensure!(
-                latest.hash == solid.head.hash,
-                "latest and finalized disagree at block {}: {} != {}",
-                latest.number,
-                latest.hash,
-                solid.head.hash
-            );
-            return Ok((latest, solid.dispute.clone()));
+        // A latest head no higher than Solid's (a lagging backend behind a
+        // load balancer) adds no tail: observe at Solid's own head.
+        if latest.number <= solid.head.number {
+            return Ok((solid.head, solid.dispute.clone()));
         }
 
-        let from = solid
-            .head
-            .number
-            .checked_add(1)
-            .ok_or_else(|| anyhow!("finalized Solid block cannot be advanced"))?;
-        let mut validation = HarvestValidation::new(ReadPhase { from, head: latest });
         let tournament = extend_tournament(
             &self.chain,
             solid.dispute.clone().into_root(),
-            &mut validation,
+            solid.head.number + 1,
+            latest.number,
         )
         .await?;
         Ok((latest, Dispute::from_root(tournament)))
@@ -138,34 +118,15 @@ impl StateReader {
                 // A provider's finalized head can lag the one Solid holds
                 // (backends behind a load balancer): Solid is still final, so
                 // keep it, as ingestion treats the same head as nothing new.
-                if finalized.number < solid.head.number {
+                if finalized.number <= solid.head.number {
                     return Ok(());
                 }
-                if finalized.number == solid.head.number {
-                    ensure!(
-                        finalized.hash == solid.head.hash,
-                        "finalized block {} changed hash from {} to {}",
-                        finalized.number,
-                        solid.head.hash,
-                        finalized.hash
-                    );
-                    return Ok(());
-                }
-                let from = solid
-                    .head
-                    .number
-                    .checked_add(1)
-                    .ok_or_else(|| anyhow!("finalized Solid block cannot be advanced"))?;
-                (solid.dispute.clone(), from)
+                (solid.dispute.clone(), solid.head.number + 1)
             }
         };
 
-        let mut validation = HarvestValidation::new(ReadPhase {
-            from,
-            head: finalized,
-        });
         let tournament =
-            match extend_tournament(&self.chain, base.into_root(), &mut validation).await {
+            match extend_tournament(&self.chain, base.into_root(), from, finalized.number).await {
                 Ok(tournament) => tournament,
                 Err(error) => {
                     // A finalized event that does not fold means the prefix
@@ -189,58 +150,50 @@ impl StateReader {
     }
 }
 
-/// One harvest over `[from, head.number]`, read against the head sampled
-/// for it: finalized for Solid, latest for Foam. A log at the head's height
-/// must carry its hash, which catches a range served from another fork
-/// whenever the head itself holds a tournament log. Ancestry below the head
-/// is not proven: a mixed tail is a stale observation, which contract
-/// mutators revalidate and the next tick rebuilds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ReadPhase {
-    from: u64,
-    head: ChainHead,
-}
-
-/// Extends the tree one level at a time: the tournaments at one depth share
-/// one multi-address read, and each then folds the logs it emitted.
+/// Extends the tree over `[from, to]` one level at a time: the tournaments
+/// at one depth share one multi-address read, and each then folds the logs
+/// it emitted. The provider is trusted to serve one chain (node README), so
+/// a log is checked only for the position the fold orders it by; a tail
+/// mixed by a reorg is a stale observation the next tick rebuilds.
 async fn extend_tournament(
     chain: &Chain,
     mut root: Tournament,
-    validation: &mut HarvestValidation,
+    from: u64,
+    to: u64,
 ) -> Result<Tournament> {
-    let phase = validation.phase;
-    if phase.from > phase.head.number {
+    if from > to {
         return Ok(root);
     }
 
+    // The block of each child's creation folded in this harvest.
+    let mut created = HashMap::new();
     let mut level = vec![&mut root];
     while !level.is_empty() {
         let addresses: Vec<Address> = level
             .iter()
             .map(|tournament| tournament.address())
             .collect();
-        // A clone emits nothing before its creation, which `observe` checks,
-        // so a level created within this harvest is read from its earliest
-        // creation block. On a cold fold that starts at the root's creation,
-        // a child created weeks later would otherwise be read over the whole
-        // dispute.
-        let from = *addresses
+        // A clone emits nothing before its creation, so a level created
+        // within this harvest is read from its earliest creation block. On a
+        // cold fold that starts at the root's creation, a child created weeks
+        // later would otherwise be read over the whole dispute.
+        let level_from = *addresses
             .iter()
-            .map(|address| validation.created.get(address).unwrap_or(&phase.from))
+            .map(|address| created.get(address).unwrap_or(&from))
             .min()
             .expect("the level is not empty");
 
-        // Grouping is the address check: a log is kept only under the
-        // requested address that emitted it.
         let mut emitted: HashMap<Address, Vec<Log>> = addresses
             .iter()
             .map(|&address| (address, Vec::new()))
             .collect();
-        for log in chain
-            .raw_logs_from_any(&addresses, from, phase.head.number)
-            .await?
-        {
-            validation.observe(&log)?;
+        for log in chain.raw_logs_from_any(&addresses, level_from, to).await? {
+            let (Some(_), Some(_)) = (log.block_number, log.log_index) else {
+                bail!(
+                    "tournament {} log has no block number or log index",
+                    log.address()
+                );
+            };
             let Some(logs) = emitted.get_mut(&log.address()) else {
                 bail!(
                     "ranged log belongs to address {}, which was not requested",
@@ -254,7 +207,7 @@ async fn extend_tournament(
             let logs = emitted
                 .remove(&address)
                 .ok_or_else(|| anyhow!("tournament {address} is in the tree twice"))?;
-            fold_local_logs(tournament, logs, validation)?;
+            fold_local_logs(tournament, logs, &mut created)?;
         }
 
         // A child resolved within the range was dropped with its match, so
@@ -270,7 +223,7 @@ async fn extend_tournament(
 fn fold_local_logs(
     tournament: &mut Tournament,
     mut logs: Vec<Log>,
-    validation: &mut HarvestValidation,
+    created: &mut HashMap<Address, u64>,
 ) -> Result<()> {
     let address = tournament.address();
     sort_logs(&mut logs);
@@ -279,112 +232,32 @@ fn fold_local_logs(
         let Some(event) = decode_log(&log)? else {
             continue;
         };
+        let block = log.block_number.expect("the harvest checked its position");
         if let EventKind::NewInnerTournament { child, .. } = &event {
-            let block = log.block_number.expect("harvest metadata was validated");
-            validation.created.insert(child.address(), block);
+            created.insert(child.address(), block);
         }
         tournament.apply(event).with_context(|| {
             format!(
-                "tournament {address} log {} at block {} does not fold",
-                log.log_index.expect("harvest metadata was validated"),
-                log.block_number.expect("harvest metadata was validated")
+                "tournament {address} log {} at block {block} does not fold",
+                log.log_index.expect("the harvest checked its position"),
             )
         })?;
     }
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct LogPosition {
-    block: u64,
-    index: u64,
-}
-
-struct HarvestValidation {
-    phase: ReadPhase,
-    block_hashes: HashMap<u64, B256>,
-    positions: HashSet<LogPosition>,
-    /// The block of each child's creation folded in this harvest: a clone
-    /// has no logs before it, so its stream starts there, and a log below
-    /// it fails the harvest.
-    created: HashMap<Address, u64>,
-}
-
-impl HarvestValidation {
-    fn new(phase: ReadPhase) -> Self {
-        Self {
-            phase,
-            block_hashes: HashMap::new(),
-            positions: HashSet::new(),
-            created: HashMap::new(),
-        }
-    }
-
-    /// Checks one log against the harvest. Whether its emitter was requested
-    /// is checked by the caller, which knows the addresses it requested.
-    fn observe(&mut self, log: &Log) -> Result<()> {
-        let ReadPhase { from, head } = self.phase;
-        let to = head.number;
-        ensure!(!log.removed, "tournament log is marked removed");
-        let block = log
-            .block_number
-            .ok_or_else(|| anyhow!("tournament log has no block number"))?;
-        ensure!(
-            from <= block && block <= to,
-            "requested range [{from}, {to}] returned block {block}"
-        );
-        // A level is read from its earliest creation, so a sibling created
-        // later is asked about blocks where it did not exist. One chain has
-        // no log of it there; a provider mixing forks can return one.
-        if let Some(&created) = self.created.get(&log.address()) {
-            ensure!(
-                created <= block,
-                "log at block {block} belongs to tournament {}, created at block {created}",
-                log.address()
-            );
-        }
-        let block_hash = log
-            .block_hash
-            .ok_or_else(|| anyhow!("tournament log at block {block} has no block hash"))?;
-        ensure!(
-            block_hash != B256::ZERO,
-            "tournament log at block {block} has a zero block hash"
-        );
-        let index = log
-            .log_index
-            .ok_or_else(|| anyhow!("tournament log at block {block} has no log index"))?;
-        let position = LogPosition { block, index };
-        ensure!(
-            self.positions.insert(position),
-            "global tournament log position ({block}, {index}) was returned twice"
-        );
-
-        if let Some(previous) = self.block_hashes.insert(block, block_hash) {
-            ensure!(
-                previous == block_hash,
-                "block {block} has conflicting hashes {previous} and {block_hash} across tournament addresses"
-            );
-        }
-        ensure!(
-            block != head.number || block_hash == head.hash,
-            "log at block {block} belongs to {block_hash}, not to the sampled head {}",
-            head.hash
-        );
-        Ok(())
-    }
-}
-
 fn sort_logs(logs: &mut [Log]) {
     logs.sort_by_key(|log| {
         (
-            log.block_number.expect("harvest metadata was validated"),
-            log.log_index.expect("harvest metadata was validated"),
+            log.block_number.expect("the harvest checked its position"),
+            log.log_index.expect("the harvest checked its position"),
         )
     });
 }
 
 /// Decodes one structural event. Accounting events and `StandingChanged`,
-/// whose standing the observer reads from `tournamentStanding`, decode to
+/// whose standing the observer reads from `tournamentStanding`, carry
+/// nothing the fold reads: they are known by topic alone and decode to
 /// `None`.
 fn decode_log(log: &Log) -> Result<Option<EventKind>> {
     let tournament = log.address();
@@ -394,6 +267,15 @@ fn decode_log(log: &Log) -> Result<Option<EventKind>> {
         .first()
         .copied()
         .ok_or_else(|| anyhow!("tournament {tournament} emitted a log without a topic"))?;
+    if [
+        bindings::Tournament::StandingChanged::SIGNATURE_HASH,
+        bindings::Tournament::PartialBondRefund::SIGNATURE_HASH,
+        bindings::Tournament::BondRecovered::SIGNATURE_HASH,
+    ]
+    .contains(&topic)
+    {
+        return Ok(None);
+    }
 
     let kind = if topic == bindings::Tournament::CommitmentJoined::SIGNATURE_HASH {
         let event = bindings::Tournament::CommitmentJoined::decode_log(&log.inner)
@@ -462,18 +344,6 @@ fn decode_log(log: &Log) -> Result<Option<EventKind>> {
             reason,
             winner,
         }
-    } else if topic == bindings::Tournament::StandingChanged::SIGNATURE_HASH {
-        bindings::Tournament::StandingChanged::decode_log(&log.inner)
-            .context("malformed StandingChanged event")?;
-        return Ok(None);
-    } else if topic == bindings::Tournament::PartialBondRefund::SIGNATURE_HASH {
-        bindings::Tournament::PartialBondRefund::decode_log(&log.inner)
-            .context("malformed PartialBondRefund event")?;
-        return Ok(None);
-    } else if topic == bindings::Tournament::BondRecovered::SIGNATURE_HASH {
-        bindings::Tournament::BondRecovered::decode_log(&log.inner)
-            .context("malformed BondRecovered event")?;
-        return Ok(None);
     } else {
         bail!(
             "tournament {tournament} emitted unknown event topic {topic}; current tournament event ABI required, deploy contracts and node across a coordinated version boundary"
@@ -485,7 +355,7 @@ fn decode_log(log: &Log) -> Result<Option<EventKind>> {
 #[cfg(test)]
 mod tests {
     use alloy::{
-        primitives::{Bytes, Log as PrimitiveLog, U256, keccak256},
+        primitives::{B256, Bytes, Log as PrimitiveLog, U256, keccak256},
         rpc::types::Block,
         sol_types::{SolCall, SolEvent},
         transports::mock::Asserter,
@@ -807,32 +677,6 @@ mod tests {
     }
 
     #[test]
-    fn harvest_validation_is_global_but_needs_no_transaction_metadata() {
-        let range_head = head(12, 0x12);
-        let root = address(1);
-        let child = address(2);
-        let phase = ReadPhase {
-            from: 10,
-            head: range_head,
-        };
-        let mut validation = HarvestValidation::new(phase);
-        validation.observe(&log_at(root, range_head, 2)).unwrap();
-        validation.observe(&log_at(child, range_head, 3)).unwrap();
-
-        let duplicate = validation
-            .observe(&log_at(child, range_head, 2))
-            .unwrap_err();
-        assert!(duplicate.to_string().contains("returned twice"));
-
-        let mut conflicting = HarvestValidation::new(phase);
-        conflicting.observe(&log_at(root, range_head, 1)).unwrap();
-        let error = conflicting
-            .observe(&log_at(child, head(12, 0x99), 2))
-            .unwrap_err();
-        assert!(error.to_string().contains("conflicting hashes"));
-    }
-
-    #[test]
     fn decoder_is_strict() {
         let root = address(1);
         let at = head(10, 0x10);
@@ -842,10 +686,16 @@ mod tests {
             Some(EventKind::CommitmentJoined { root: digest(10) })
         );
 
-        let mut unknown = log_at(root, at, 2);
-        unknown.inner =
-            PrimitiveLog::new_unchecked(root, vec![B256::repeat_byte(0xaa)], Bytes::new());
-        assert!(decode_log(&unknown).is_err());
+        // An event of another ABI, here the pre-deadline `MatchCreated`, is
+        // a version boundary, not data to skip.
+        let mut legacy = log_at(root, at, 2);
+        legacy.inner = PrimitiveLog::new_unchecked(
+            root,
+            vec![keccak256("MatchCreated(bytes32,bytes32,bytes32,bytes32)")],
+            Bytes::new(),
+        );
+        let error = decode_log(&legacy).unwrap_err();
+        assert!(error.to_string().contains("coordinated version boundary"));
 
         let refund = event_log_at(
             root,
@@ -872,30 +722,6 @@ mod tests {
             },
         );
         assert_eq!(decode_log(&standing).unwrap(), None);
-
-        let mut truncated = log_at(root, at, 5);
-        truncated.inner = PrimitiveLog::new_unchecked(
-            root,
-            vec![bindings::Tournament::StandingChanged::SIGNATURE_HASH],
-            Bytes::new(),
-        );
-        let error = decode_log(&truncated).unwrap_err();
-        assert!(error.to_string().contains("malformed StandingChanged"));
-    }
-
-    #[test]
-    fn pre_deadline_event_abi_fails_as_a_coordinated_boundary() {
-        let root = address(1);
-        let at = head(10, 0x10);
-        let mut legacy = log_at(root, at, 0);
-        legacy.inner = PrimitiveLog::new_unchecked(
-            root,
-            vec![keccak256("MatchCreated(bytes32,bytes32,bytes32,bytes32)")],
-            Bytes::new(),
-        );
-
-        let error = decode_log(&legacy).unwrap_err();
-        assert!(error.to_string().contains("coordinated version boundary"));
     }
 
     #[test]
@@ -955,9 +781,7 @@ mod tests {
         asserter.push_success(&vec![join_log(child, discovery_block, 4, child_commitment)]);
 
         let root = Tournament::new(descriptor(root, 0, TournamentKind::NonLeaf));
-        let phase = ReadPhase { from: 10, head: at };
-        let mut validation = HarvestValidation::new(phase);
-        let loaded = extend_tournament(&chain, root, &mut validation)
+        let loaded = extend_tournament(&chain, root, 10, at.number)
             .await
             .unwrap();
         let dispute = Dispute::from_root(loaded);
@@ -1004,12 +828,7 @@ mod tests {
             WinnerCommitment::One,
         )]);
 
-        let phase = ReadPhase {
-            from: at.number,
-            head: at,
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let loaded = extend_tournament(&chain, fixture.dispute.into_root(), &mut validation)
+        let loaded = extend_tournament(&chain, fixture.dispute.into_root(), at.number, at.number)
             .await
             .unwrap();
         let dispute = Dispute::from_root(loaded);
@@ -1050,12 +869,7 @@ mod tests {
                 asserter.push_success(&Vec::<Log>::new());
             }
 
-            let phase = ReadPhase {
-                from: at.number,
-                head: at,
-            };
-            let mut validation = HarvestValidation::new(phase);
-            extend_tournament(&chain, root, &mut validation)
+            extend_tournament(&chain, root, at.number, at.number)
                 .await
                 .unwrap();
 
@@ -1093,12 +907,7 @@ mod tests {
             join_log(grandchildren[1], at, 2, digest(51)),
         ]);
 
-        let phase = ReadPhase {
-            from: at.number,
-            head: at,
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let loaded = extend_tournament(&chain, root, &mut validation)
+        let loaded = extend_tournament(&chain, root, at.number, at.number)
             .await
             .unwrap();
         assert_eq!(
@@ -1156,15 +965,11 @@ mod tests {
             join_log(children[0], head(21, 0x21), 0, digest(30)),
             join_log(children[1], head(30, 0x30), 0, digest(31)),
         ]);
-        let phase = ReadPhase {
-            from: 10,
-            head: head(30, 0x30),
-        };
-        let mut validation = HarvestValidation::new(phase);
         let cold = extend_tournament(
             &chain,
             Tournament::new(descriptor(root, 0, TournamentKind::NonLeaf)),
-            &mut validation,
+            10,
+            30,
         )
         .await
         .unwrap();
@@ -1182,14 +987,7 @@ mod tests {
             join_log(children[0], head(32, 0x32), 0, digest(32)),
             join_log(children[2], head(36, 0x36), 0, digest(33)),
         ]);
-        let phase = ReadPhase {
-            from: 31,
-            head: head(40, 0x40),
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let warm = extend_tournament(&chain, cold, &mut validation)
-            .await
-            .unwrap();
+        let warm = extend_tournament(&chain, cold, 31, 40).await.unwrap();
 
         assert_eq!(
             log_requests(&requests),
@@ -1211,90 +1009,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_log_from_an_address_outside_the_level_is_rejected() {
-        let (root, children) = root_with_children(2);
-        let root_address = root.address();
-        let at = head(20, 0x20);
-        let (chain, asserter, _) = recording_chain();
-        asserter.push_success(&Vec::<Log>::new());
-        // The root is a tournament of the tree, but not of this level.
-        asserter.push_success(&vec![
-            join_log(children[0], at, 0, digest(30)),
-            join_log(root_address, at, 1, digest(31)),
-        ]);
-
-        let phase = ReadPhase {
-            from: at.number,
-            head: at,
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let error = extend_tournament(&chain, root, &mut validation)
-            .await
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains(&format!("address {root_address}, which was not requested")),
-            "{error:#}"
-        );
-        assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_log_below_its_emitters_creation_block_is_rejected() {
-        let root = address(1);
-        let children = [address(2), address(3)];
-        let id = |byte| MatchID {
-            commitment_one: digest(byte),
-            commitment_two: digest(byte + 1),
-        };
-        let pairing = |at: ChainHead, id: MatchID| {
-            vec![
-                join_log(root, at, 0, id.commitment_one),
-                join_log(root, at, 1, id.commitment_two),
-                match_created_log(root, at, 2, id, 90),
-            ]
-        };
-        let (chain, asserter, requests) = recording_chain();
-        asserter.push_success(
-            &[
-                pairing(head(10, 0x10), id(10)),
-                pairing(head(11, 0x11), id(20)),
-                vec![
-                    new_inner_log(root, head(20, 0x20), 0, id(10), children[0]),
-                    new_inner_log(root, head(25, 0x25), 0, id(20), children[1]),
-                ],
-            ]
-            .concat(),
-        );
-        // The level is read from block 20, where the later child is not
-        // created yet: only another fork has a log of it there.
-        asserter.push_success(&vec![join_log(children[1], head(22, 0x22), 0, digest(30))]);
-
-        let phase = ReadPhase {
-            from: 10,
-            head: head(30, 0x30),
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let error = extend_tournament(
-            &chain,
-            Tournament::new(descriptor(root, 0, TournamentKind::NonLeaf)),
-            &mut validation,
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            error.to_string().contains(&format!(
-                "log at block 22 belongs to tournament {}, created at block 25",
-                children[1]
-            )),
-            "{error:#}"
-        );
-        assert_eq!(log_requests(&requests), [(10, 30, 1), (20, 30, 2)]);
-        assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
     async fn a_fold_failure_in_one_tournament_of_a_level_fails_the_harvest() {
         let (root, children) = root_with_children(2);
         let at = head(20, 0x20);
@@ -1309,12 +1023,7 @@ mod tests {
             match_advanced_log(children[1], at, 1, unknown, 40),
         ]);
 
-        let phase = ReadPhase {
-            from: at.number,
-            head: at,
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let error = extend_tournament(&chain, root, &mut validation)
+        let error = extend_tournament(&chain, root, at.number, at.number)
             .await
             .unwrap_err();
         assert!(
@@ -1322,33 +1031,6 @@ mod tests {
                 error.downcast_ref::<DisputeError>(),
                 Some(DisputeError::UnknownMatch { tournament, .. }) if *tournament == children[1]
             ),
-            "{error:#}"
-        );
-        assert!(asserter.read_q().is_empty());
-    }
-
-    /// The contracts never reuse a clone address; a mixed tail can.
-    #[tokio::test]
-    async fn a_tournament_named_by_two_matches_fails_the_harvest() {
-        let mut root = Tournament::new(descriptor(address(1), 0, TournamentKind::NonLeaf));
-        let child = descriptor(address(2), 1, TournamentKind::Leaf);
-        delegate(&mut root, child);
-        delegate(&mut root, child);
-        let at = head(20, 0x20);
-        let (chain, asserter, _) = recording_chain();
-        asserter.push_success(&Vec::<Log>::new());
-        asserter.push_success(&vec![join_log(child.address(), at, 0, digest(30))]);
-
-        let phase = ReadPhase {
-            from: at.number,
-            head: at,
-        };
-        let mut validation = HarvestValidation::new(phase);
-        let error = extend_tournament(&chain, root, &mut validation)
-            .await
-            .unwrap_err();
-        assert!(
-            error.to_string().contains("is in the tree twice"),
             "{error:#}"
         );
         assert!(asserter.read_q().is_empty());
@@ -1854,60 +1536,5 @@ mod tests {
             .collect::<Vec<_>>();
         let creation = (serde_json::json!("0x28"), serde_json::json!("0x29"));
         assert_eq!(ranges, vec![creation.clone(), creation]);
-    }
-
-    #[tokio::test]
-    async fn a_tail_log_at_the_sampled_head_must_carry_its_hash() {
-        let root = address(1);
-        let finalized = head(41, 0x41);
-        let latest = head(43, 0x43);
-        let (chain, asserter, _) = recording_chain();
-        let mut reader = StateReader::new(chain, 40);
-
-        asserter.push_success(&Some(block(finalized, B256::repeat_byte(0x40))));
-        push_call_response::<bindings::Tournament::tournamentDescriptorCall>(
-            &asserter,
-            &descriptor_response(0, TournamentKind::Leaf),
-        );
-        asserter.push_success(&vec![join_log(root, finalized, 0, digest(10))]);
-        asserter.push_success(&Some(block(latest, B256::repeat_byte(0x42))));
-        // The tail is served from a fork whose block 43 is not the head.
-        asserter.push_success(&vec![join_log(root, head(43, 0x99), 0, digest(20))]);
-
-        let error = reader.fetch_from_root(root).await.unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains(&format!("sampled head {}", latest.hash)),
-            "{error:#}"
-        );
-        let (solid_head, solid) = reader.solid().unwrap();
-        assert_eq!(solid_head, finalized);
-        assert!(solid.root().commitment(&digest(20)).is_none());
-        assert!(asserter.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn finalized_same_height_hash_change_retries() {
-        let root = address(1);
-        let finalized = head(41, 0x41);
-        let (chain, asserter, _) = recording_chain();
-        let mut reader = StateReader::new(chain, 40);
-
-        asserter.push_success(&Some(block(finalized, B256::repeat_byte(0x40))));
-        push_call_response::<bindings::Tournament::tournamentDescriptorCall>(
-            &asserter,
-            &descriptor_response(0, TournamentKind::Leaf),
-        );
-        asserter.push_success(&Vec::<Log>::new());
-        asserter.push_success(&Some(block(finalized, B256::repeat_byte(0x40))));
-        reader.fetch_from_root(root).await.unwrap();
-
-        let contradictory = head(finalized.number, 0x99);
-        asserter.push_success(&Some(block(contradictory, B256::repeat_byte(0x40))));
-        let error = reader.fetch_from_root(root).await.unwrap_err();
-        assert!(error.to_string().contains("changed hash"));
-        assert_eq!(reader.solid().unwrap().0, finalized);
-        assert!(asserter.read_q().is_empty());
     }
 }
