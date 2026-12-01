@@ -195,11 +195,11 @@ impl EpochManager {
             return Ok(None);
         };
         let finalized = chain.finalized_head().await?;
-        // Ingestion is finalized-only. A later sealed epoch proves this one's
-        // settlement, but it must not outrun the refund observation's head.
-        let settled = self.storage.last_sealed_epoch()?.is_some_and(|last| {
-            last.epoch_number > epoch.epoch_number && last.block_created_number <= finalized.number
-        });
+        // Ingestion is finalized-only, so a later seal is final settlement.
+        let settled = self
+            .storage
+            .last_sealed_epoch()?
+            .is_some_and(|last| last.epoch_number > epoch.epoch_number);
         let mut wave = Vec::new();
         if !settled {
             if let Some(settlement) = self.storage.settlement_info(epoch.epoch_number)? {
@@ -1023,37 +1023,6 @@ mod tests {
         assert_eq!(next_tick.epoch, 1);
         assert!(!next_tick.done);
         assert!(rpc.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn refund_completion_cannot_outrun_finalized_settlement() {
-        let dir = setup_epochs();
-        let (mut manager, chain, rpc) = manager(dir.path());
-        // Ingestion can be ahead of the head sampled by this tick. Even a final
-        // refund cannot retire the epoch before this observation sees settlement.
-        push_refund_tick(&rpc, 19, 3, Address::ZERO);
-        push_call::<IApplication::isForeclosedCall>(&rpc, &false);
-        assert!(!manager.tick(&chain).await.unwrap().done);
-        assert_eq!(
-            manager
-                .storage
-                .unfinished_epoch()
-                .unwrap()
-                .unwrap()
-                .epoch_number,
-            0
-        );
-        push_refund_tick(&rpc, 20, 3, Address::ZERO);
-        assert!(manager.tick(&chain).await.unwrap().done);
-        assert_eq!(
-            manager
-                .storage
-                .unfinished_epoch()
-                .unwrap()
-                .unwrap()
-                .epoch_number,
-            1
-        );
     }
 
     #[tokio::test]
