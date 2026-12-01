@@ -156,17 +156,29 @@ safety, not hygiene:
   budget: each would reject what the contracts or the application can
   produce, so such a need is a code change.
 - P2. Spend distrust where a lie would be silent, not where it would fail
-  loudly. Ingestion checks every input's index, and its totals against the
-  chain's at the finalized head, because a dropped log would silently shift
-  every later commitment. Re-proving contract rules on the
-  dispute path buys little against commission: a fabricated value yields an
-  action the contract rejects, which the lane skips at estimation with a
-  warning, and an error once the same call has been planned for G. It does
-  nothing against omission or a lying read: a missing finalized log or a
-  false standing can make the Hero wait instead of act, and nothing reverts.
-  The fold keeps the guards that stop it from guessing; tournament-log
-  completeness and truthful pinned reads otherwise stay trusted RPC
-  properties.
+  loudly. Log content and completeness are trusted RPC properties: the node
+  checks what the provider returns only as far as it needs to apply it
+  without guessing, and does not diagnose whose fault a refusal is.
+  Re-proving contract rules on the dispute path buys little against
+  commission: a fabricated value yields an action the contract rejects,
+  which the lane skips at estimation with a warning, and an error once the
+  same call has been planned for G. It does nothing against omission or a
+  lying read: a missing log or a false standing can make the node wait
+  instead of act, and nothing reverts. So the node witnesses an omission
+  where it would be silent and cost a dispute, against a value the chain
+  exposes through a read it already trusts, and nowhere else. A dropped
+  `EpochSealed` would have the node sit out that epoch's dispute, since the
+  next seal comes only at the epoch's acceptance: ingestion's totals must
+  equal the chain's input count and sealed epoch at the finalized head. A
+  dropped pairing would leave the Hero waiting as a candidate while its
+  clock runs: before that wait it compares its candidate with the standing
+  it already read. A dropped input is loud in a sealed epoch, which comes up
+  short at its seal, but the reader splits full pending epochs by count
+  before their seals arrive (epoch-lifecycle.md), where a gap would shift
+  the split and settle a wrong commitment unseen. So each `InputAdded` must
+  carry the next index, which also refuses a gap before the commit, where a
+  retry heals it. Any other omission that folds and contradicts no read the
+  node needs anyway goes undetected, and pinned reads are taken as true.
 - When the two conflict, split the check: keep a panic only for what
   corruption alone can reach, and move what chain data can reach off the
   clock path. The terminal-application fix (cartesi/dave#287) did this after
@@ -240,10 +252,9 @@ omitting logs (point the node at a complete one), or a stored chunk lacks
 one: its page names both remedies. That is the one stall a retry never heals:
 a log missing from the tail of a catch-up chunk (rebuild the data directory).
 A tournament event that does
-not fold onto the reader's finalized prefix, or a phase read on the Hero's
-path that contradicts it, drops the prefix, and the next tick refolds from
-the root's creation block as a restart would; any other omitted log that
-still folds is not detected (RPC completeness is trusted). Asserts are for
+not fold onto the reader's finalized prefix, or a read on the Hero's path
+that contradicts it, drops the prefix, and the next tick refolds from the
+root's creation block as a restart would. Asserts are for
 states reachable only through a node bug, corrupt local state, a broken
 trusted assumption, or an already-defeated protocol; there, stopping loudly
 is the alarm. A panic stops every worker, refunds included (`lib.rs`,
@@ -574,10 +585,9 @@ is not guaranteed, and a reordered one would fail the index checks below on
 every retry. A log without a block number fails the tick as an inconsistent
 response. A successful response is otherwise trusted to contain every matching
 log in its requested range; the node does not cross-check it against a second
-provider. Input and epoch logs are the exception, because the node numbers
-inputs itself and a missing one would silently shift every later commitment.
-Each `InputAdded` must carry the next expected index, and a sealed epoch must
-end at its upper bound.
+provider. Input and epoch logs are the exception P2 makes: each `InputAdded`
+must carry the next expected index, a sealed epoch must end at its upper
+bound, and the totals below witness a dropped seal.
 
 A tick that finds new finalized blocks also reads, by number at the finalized
 head `F`, the InputBox's input count for the application and the consensus's
@@ -648,25 +658,19 @@ finalized head once, each level from the earliest creation block among its
 tournaments (a child resolved before the head is never requested), which
 costs response-clock time on a
 long dispute behind a provider that caps log ranges, and a bad finalized
-prefix (a provider fault or a mixed fork) does not survive it. A finalized
-event that does not fold onto Solid (an omitted log surfacing at the match's
-next event) drops Solid in process, and the next tick takes the same cold
-path; transport, harvest and decode failures keep it and retry the range. An
-omission that first surfaces in the latest tail fails every tick and keeps
-Solid until that event finalizes and takes the path above: up to a finality
-lag with no Hero action. A
-missed seal or delegation of an engaged match on the Hero's path still folds,
-but its pinned phase read contradicts the match's folded status and fails the
-Hero's tick, which then drops Solid the same way; a lagging or mixed Foam
-tail costs one such refold. Both drops repeat while their cause persists (a
-provider that keeps omitting the log, or a node bug): every tick then refolds
-and fails with the same warning, adding reads to a stall that exists anyway.
-Before waiting as a candidate under active matches, Hero checks the candidate
-root against the standing already read at the event head, with no extra RPC. A
-missing pairing that leaves it falsely idle therefore drops Solid and
-refetches. Other omissions that still fold, such as a missed advance or
-deletion outside Hero's path, can remain silent. These checks help detect
-contradictions; log completeness remains a trusted RPC property.
+prefix (a provider fault or a mixed fork) does not survive it. Omitted
+tournament logs follow P2. The reader drops Solid only when something it
+needs anyway contradicts it: a finalized event that does not fold onto
+Solid, or a read the Hero pins on its path, a match's phase or the standing
+it compares with its candidate before waiting under active matches (no extra
+RPC). The next tick then takes the same cold path; transport, harvest and
+decode failures keep Solid and retry the range. An omission that folds and
+contradicts no such read goes undetected. A stale Foam tail can contradict a
+phase read too, which costs one refold. A drop repeats while its cause
+persists (a provider that keeps omitting the log, or a node bug), adding a
+refold per tick to a stall that exists anyway, and an omission that first
+surfaces in the latest tail fails every tick, with no Hero action, until its
+event finalizes.
 
 After Solid advances, the reader samples latest `H`, deep-clones Solid, and
 extends the clone the same way over the numeric range `F + 1..H`. This latest

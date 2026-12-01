@@ -589,9 +589,9 @@ impl BlockchainReader {
         max_inputs: u64,
     ) -> Result<Vec<Input>> {
         let last_input = self.storage.last_input()?;
-        // Inputs are numbered here, so a log the provider leaves out of a
-        // finalized range would silently shift every later input and
-        // commitment. Each event carries its own index; check them.
+        // Each event carries its own index, checked against this count: the
+        // split of a full pending epoch counts inputs, so a log the provider
+        // left out would shift it silently (node-architecture.md, P2).
         let mut next_index = self.storage.total_input_count()?;
 
         let (mut next_input_index_in_epoch, mut last_input_epoch_number) = {
