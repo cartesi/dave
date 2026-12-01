@@ -452,9 +452,6 @@ impl TransactionLane {
     /// transaction and never abort the tail; the outer error covers only
     /// failing to observe the chain or to sign.
     pub async fn submit_wave(&mut self, wave: Vec<LaneRequest>) -> Result<Vec<SendReport>> {
-        for (label, request) in &wave {
-            self.validate(label, request)?;
-        }
         let base = self.mined_nonce_at_latest().await?;
         let fees = self
             .read_provider
@@ -622,27 +619,6 @@ impl TransactionLane {
         (tx_hash, judge(label, nonce, tx_hash, fees, sent.map(drop)))
     }
 
-    fn validate(&self, label: &str, request: &TransactionRequest) -> Result<()> {
-        ensure!(
-            request.nonce.is_none(),
-            "{label} transaction must leave nonce ownership to the transaction lane"
-        );
-        ensure!(
-            request.gas_price.is_none()
-                && request.max_fee_per_gas.is_none()
-                && request.max_priority_fee_per_gas.is_none(),
-            "{label} transaction must leave fee ownership to the transaction lane"
-        );
-        if let Some(from) = request.from {
-            ensure!(
-                from == self.signer_address,
-                "{label} transaction sender {from} is not lane signer {}",
-                self.signer_address
-            );
-        }
-        Ok(())
-    }
-
     async fn mined_nonce_at_latest(&self) -> Result<u64> {
         self.read_provider
             .get_transaction_count(self.signer_address)
@@ -662,6 +638,8 @@ impl TransactionLane {
         request.set_nonce(nonce);
         request.set_max_fee_per_gas(fees.max_fee_per_gas);
         request.set_max_priority_fee_per_gas(fees.max_priority_fee_per_gas);
+        // A legacy price would make this a legacy transaction at that price.
+        request.gas_price = None;
         ensure!(
             request.can_build(),
             "transaction is not fully specified after lane preparation"
