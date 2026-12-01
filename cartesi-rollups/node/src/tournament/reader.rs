@@ -202,16 +202,16 @@ async fn extend_tournament(
                     log.address()
                 );
             };
-            let Some(logs) = emitted.get_mut(&log.address()) else {
-                bail!(
-                    "ranged log belongs to address {}, which was not requested",
-                    log.address()
-                );
-            };
-            logs.push((block, index, log));
+            // The read names only this level's addresses; a log of another has
+            // no tournament here to fold into.
+            if let Some(logs) = emitted.get_mut(&log.address()) {
+                logs.push((block, index, log));
+            }
         }
         for tournament in &mut level {
             let address = tournament.address();
+            // Two matches naming one clone would leave the fold to guess which
+            // copy its logs belong to; the contracts never reuse an address.
             let logs = emitted
                 .remove(&address)
                 .ok_or_else(|| anyhow!("tournament {address} is in the tree twice"))?;
@@ -1025,6 +1025,47 @@ mod tests {
                 error.downcast_ref::<DisputeError>(),
                 Some(DisputeError::UnknownMatch { tournament, .. }) if *tournament == children[1]
             ),
+            "{error:#}"
+        );
+        assert!(asserter.read_q().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_log_without_a_position_fails_the_harvest() {
+        let (root, children) = root_with_children(1);
+        let at = head(20, 0x20);
+        let mut unplaced = join_log(children[0], at, 0, digest(30));
+        unplaced.log_index = None;
+        let (chain, asserter, _) = recording_chain();
+        asserter.push_success(&Vec::<Log>::new());
+        asserter.push_success(&vec![unplaced]);
+
+        let error = extend_tournament(&chain, root, at.number, at.number)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("no block number or log index"),
+            "{error:#}"
+        );
+    }
+
+    /// The contracts never reuse a clone address.
+    #[tokio::test]
+    async fn a_tournament_named_by_two_matches_fails_the_harvest() {
+        let mut root = Tournament::new(descriptor(address(1), 0, TournamentKind::NonLeaf));
+        let child = descriptor(address(2), 1, TournamentKind::Leaf);
+        delegate(&mut root, child);
+        delegate(&mut root, child);
+        let at = head(20, 0x20);
+        let (chain, asserter, _) = recording_chain();
+        asserter.push_success(&Vec::<Log>::new());
+        asserter.push_success(&vec![join_log(child.address(), at, 0, digest(30))]);
+
+        let error = extend_tournament(&chain, root, at.number, at.number)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("is in the tree twice"),
             "{error:#}"
         );
         assert!(asserter.read_q().is_empty());
