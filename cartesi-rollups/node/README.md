@@ -507,9 +507,9 @@ Options:
   or diverges from it; a sentry node claims its own state either way. After a
   divergent state settles, the node stops with exit 30 at the next epoch.
   Foreclosure never stops dispute moves or bond recovery. The node casts no
-  sentry claim while foreclosure is visible at the head it reads, and once
-  the dispute has a result it skips settlement there too. It exits 30 only
-  when recovery is complete and foreclosure is finalized.
+  sentry claim and plans no settlement while foreclosure is visible at the
+  head it reads. It exits 30 only when recovery is complete and foreclosure
+  is finalized.
   Restarting resumes that work, so do not stop a node with an active dispute.
   Between epochs it may join the next root and wait out its allowance before
   exiting; a fresh directory replays history first. A foreclosure racing

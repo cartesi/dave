@@ -767,17 +767,18 @@ state; staging and acceptance still follow only the node's own win.
 The claim is planned from each tick's views alone: nothing read at the latest
 head is kept for a later tick. A claim whose block a reorg left behind is
 planned again on the tick that no longer sees it, and a slot rotated to the
-signer mid-epoch votes on the next tick. The views are read in the order that
-ends soonest, one call for a signer that is no sentry and two for a sentry
-that has voted, and that is what every tick of a dispute pays for it. A mark
-that skipped them once the claim was seen was built first and removed: it
-kept a latest-head fact as if it were final, so a claim dropped by a reorg
-left a healthy sentry silent until the root's winner, the one thing the
-early claim is for. A read that fails before the root has its winner costs
-the tick its claim: it logs a warning and counts as no stall, and the
-dispute's move still goes out on that tick. The move waits for that read to
-answer or fail, as it does for every read of the tick, since a batch is
-sent once it is whole.
+signer mid-epoch votes on the next tick. Every tick of a dispute reads
+foreclosure first, since the consensus refuses every call under it, then the
+signer's slot and, for a sentry, its claim. A mark that skipped these reads
+once the claim was seen was built first and removed: it kept a latest-head
+fact as if it were final, so a claim dropped by a reorg left a healthy
+sentry silent until the root's winner, the one thing the early claim is for.
+A read that fails before the dispute has its result costs the tick its
+claim: it logs a warning and counts as no stall, and the dispute's move
+still goes out on that tick. After the result the consensus step is all the
+epoch's progress, so a failed read counts as a stall and pages after G. The
+move waits for that read to answer or fail, as it does for every read of the
+tick, since a batch is sent once it is whole.
 
 The defense comes first and the claim yields, so the claim follows the
 Hero's request in the batch. A batch's order is the order of its nonces, of
