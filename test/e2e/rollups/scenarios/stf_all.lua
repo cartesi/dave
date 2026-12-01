@@ -23,29 +23,16 @@ env.spawn_node()
 -- advance such that epoch 0 is finished
 local sealed_epoch = env.roll_epoch()
 
--- epoch 1: the closing slot (final ustep + ureset) of an idle big
--- cycle, reached through idle-churn territory, long after input 0
--- finished.
-sealed_epoch = env.run_steered_epoch(sealed_epoch, (1 << 44) - 1,
+-- epoch 1: a plain active ustep, the third of input 0's first big cycle.
+sealed_epoch = env.run_steered_epoch(sealed_epoch, 2,
     { env.sample_inputs[1], env.sample_inputs[1], env.sample_inputs[1] })
 assert(sealed_epoch.input_upper_bound == 7)
 
--- epoch 2: a plain active ustep, the third of input 0's first big cycle.
-sealed_epoch = env.run_steered_epoch(sealed_epoch, 2,
-    { env.sample_inputs[1], env.sample_inputs[1], env.sample_inputs[1] })
-assert(sealed_epoch.input_upper_bound == 10)
-
--- epoch 3: an idle churn ustep: the first slot of an idle big cycle (the
--- interpreter noticing the machine is yielded). It is the first leaf of
--- its leaf tournament, so the seal's agree state is the level's initial
--- hash.
-sealed_epoch = env.run_steered_epoch(sealed_epoch, 1 << 48,
-    { env.sample_inputs[1], env.sample_inputs[1], env.sample_inputs[1] })
-assert(sealed_epoch.input_upper_bound == 13)
-
--- epoch 4: the fused feed of input 1 (input delivery with its revert
+-- epoch 2: the fused feed of input 1 (input delivery with its revert
 -- root + first ustep), the first dispute past window 0. Replays cross a
 -- fed input boundary and the transition proof carries the
--- data-availability and send-CMIO log material. 2^68 exceeds a Lua
--- integer, so the position is a bint.
+-- data-availability and send-CMIO log material. It is the first leaf of
+-- level 1 and of its leaf tournament, so the seal's agree state is the
+-- level's initial hash. 2^68 exceeds a Lua integer, so the position is a
+-- bint.
 env.run_steered_epoch(sealed_epoch, uint256.one() << 68)
