@@ -172,9 +172,9 @@ harness itself. Each rule below closes a reproduced harness failure:
   account 1 is the harness sender's. Two senders on one account wedge on
   nonces.
 - `just test-kms` preflights docker (script/ensure-docker.sh): the kms
-  testcontainers fail confusingly under a sleeping Docker Desktop,
-  which the preflight wakes on macOS and names elsewhere. They are the only
-  Rust tests that need docker, so they sit outside `just check`.
+  test's testcontainer fails confusingly under a sleeping Docker Desktop,
+  which the preflight wakes on macOS and names elsewhere. It is the only
+  Rust test that needs docker, so it sits outside `just check`.
 
 ## Node introspection seam
 

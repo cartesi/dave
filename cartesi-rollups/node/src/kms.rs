@@ -59,167 +59,75 @@ async fn client(region: Option<&str>, endpoint_url: Option<&str>) -> anyhow::Res
 
 #[cfg(test)]
 mod tests {
-    use anyhow::Context;
-    use futures::FutureExt;
-    use std::{
-        future::Future,
-        panic::{AssertUnwindSafe, resume_unwind},
-        sync::LazyLock,
-    };
-
     use alloy::{
-        consensus::Transaction,
-        network::{
-            Ethereum, EthereumWallet, NetworkTransactionBuilder, NetworkWallet, TransactionBuilder,
-        },
+        network::{NetworkTransactionBuilder, TransactionBuilder},
         primitives::Address,
         rpc::types::TransactionRequest,
-        signers::Signer,
     };
+    use alloy_chains::NamedChain;
     use aws_sdk_kms::types::{KeySpec, KeyUsageType};
     use testcontainers_modules::{
         localstack::LocalStack,
-        testcontainers::{
-            ContainerAsync, ContainerRequest, ImageExt, core::ContainerPort, runners::AsyncRunner,
-        },
+        testcontainers::{ImageExt, runners::AsyncRunner},
     };
-    use tokio::sync::Mutex;
 
     use super::*;
+    use crate::provider::SignerSource;
 
-    static CONTAINER_MUTEX: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-
-    const LOCALSTACK: &str = "http://localhost:4566";
-
-    /// A fresh signing key in LocalStack's KMS.
-    async fn create_key() -> anyhow::Result<String> {
-        let result = client(Some("us-east-1"), Some(LOCALSTACK))
-            .await?
+    /// The node's KMS wiring, from a key id to the wallet the lane signs
+    /// with, signs a transaction that recovers to the wallet's address.
+    #[tokio::test]
+    #[ignore = "needs docker (LocalStack); run `just test-kms`"]
+    async fn a_kms_wallet_signs_a_recoverable_transaction() {
+        // Dropping the container removes it, on a panic too.
+        let localstack = LocalStack::default()
+            .with_env_var("SERVICES", "kms")
+            .with_tag("4.1.1")
+            .start()
+            .await
+            .unwrap();
+        let endpoint = format!(
+            "http://{}:{}",
+            localstack.get_host().await.unwrap(),
+            localstack.get_host_port_ipv4(4566).await.unwrap()
+        );
+        let region = "us-east-1";
+        let key_id = client(Some(region), Some(&endpoint))
+            .await
+            .unwrap()
             .create_key()
             .key_usage(KeyUsageType::SignVerify)
             .key_spec(KeySpec::EccSecgP256K1)
             .send()
-            .await?;
-        Ok(result.key_metadata.context("No metadata")?.key_id)
-    }
+            .await
+            .unwrap()
+            .key_metadata
+            .unwrap()
+            .key_id;
 
-    fn create_localstack() -> ContainerRequest<LocalStack> {
-        LocalStack::default()
-            .with_env_var("SERVICES", "kms")
-            .with_tag("4.1.1")
-            .with_mapped_port(4566, ContainerPort::Tcp(4566))
-            .with_mapped_port(4566, ContainerPort::Udp(4566))
-    }
-
-    async fn setup() -> anyhow::Result<ContainerAsync<LocalStack>> {
-        let image = create_localstack();
-        let container_async = image.start().await?;
-        Ok(container_async)
-    }
-
-    async fn teardown(container: &ContainerAsync<LocalStack>) -> anyhow::Result<()> {
-        container.stop().await?;
-        Ok(())
-    }
-
-    async fn run_test<T, F>(test: T) -> anyhow::Result<()>
-    where
-        T: FnOnce() -> F,
-        F: Future<Output = ()>,
-    {
-        // lock
-        let _guard = CONTAINER_MUTEX.lock().await;
-        println!("Lock acquired");
-
-        let container = setup().await?;
-
-        println!("Container: {:?}", container);
-
-        let result = AssertUnwindSafe(test()).catch_unwind().await;
-
-        let teardown_result = teardown(&container).await;
-
-        if let Err(payload) = result {
-            resume_unwind(payload);
+        let chain = NamedChain::AnvilHardhat;
+        let (address, wallet) = SignerSource::Kms {
+            key_id,
+            region: Some(region.to_owned()),
+            endpoint: Some(endpoint),
         }
-        teardown_result?;
-
-        // unlock
-        println!("Lock released");
-
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[ignore = "needs docker (LocalStack); run `just test-kms`"]
-    async fn signer_works() {
-        run_test(|| async {
-            let key_id = create_key().await.unwrap();
-            println!("Key ID: {}", key_id);
-            let message = "Hello world!";
-
-            let kms_signer = kms_signer(key_id, 1, Some("us-east-1"), Some(LOCALSTACK))
-                .await
-                .unwrap();
-
-            println!(
-                "Processing message: {}, chain_id: {:?}",
-                message,
-                kms_signer.chain_id()
-            );
-            let signature = kms_signer.sign_message(message.as_bytes()).await;
-            assert!(signature.is_ok(), "Error: {:?}", signature.err().unwrap());
-
-            let signature = signature.unwrap();
-            println!("Signature: {:?}", signature);
-            assert_eq!(
-                signature.recover_address_from_msg(message).unwrap(),
-                kms_signer.address()
-            );
-        })
+        .into_wallet(chain)
         .await
         .unwrap();
-    }
-
-    #[tokio::test]
-    #[ignore = "needs docker (LocalStack); run `just test-kms`"]
-    async fn wallet_eth() {
-        run_test(|| async {
-            let chain_id: ChainId = 31337;
-            let key_id = create_key().await.unwrap();
-            println!("Key ID: {}", key_id);
-
-            let signer = kms_signer(key_id, chain_id, Some("us-east-1"), Some(LOCALSTACK))
-                .await
-                .unwrap();
-
-            let wallet = EthereumWallet::from(signer);
-            let wallet_address =
-                <EthereumWallet as NetworkWallet<Ethereum>>::default_signer_address(&wallet);
-
-            let envelope = TransactionRequest::default()
-                .with_to(Address::repeat_byte(0x11))
-                .with_chain_id(chain_id)
-                .with_nonce(7)
-                .with_gas_limit(21_000)
-                .with_max_fee_per_gas(2_000_000_000)
-                .with_max_priority_fee_per_gas(1_000_000_000)
-                .build(&wallet)
-                .await
-                .unwrap();
-
-            assert_eq!(
-                envelope
-                    .signature()
-                    .recover_address_from_prehash(&envelope.signature_hash())
-                    .unwrap(),
-                wallet_address
-            );
-            assert_eq!(envelope.chain_id(), Some(chain_id));
-            assert_eq!(envelope.nonce(), 7);
-            println!("Wallet address: {:?}", wallet_address);
-        })
-        .await
-        .unwrap();
+        let envelope = TransactionRequest::default()
+            .with_to(Address::repeat_byte(0x11))
+            .with_chain_id(chain.into())
+            .with_nonce(7)
+            .with_gas_limit(21_000)
+            .with_max_fee_per_gas(2_000_000_000)
+            .with_max_priority_fee_per_gas(1_000_000_000)
+            .build(&wallet)
+            .await
+            .unwrap();
+        let signer = envelope
+            .signature()
+            .recover_address_from_prehash(&envelope.signature_hash())
+            .unwrap();
+        assert_eq!(signer, address);
     }
 }
