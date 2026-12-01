@@ -9,7 +9,7 @@
 //! a disagreement on insert the nondeterminism tripwire.
 
 use super::Storage;
-use super::convert::{blob_to_digest, i64_to_u64, u64_to_i64};
+use super::convert::{blob_to_digest, u64_to_i64};
 use super::error::{Result, StorageError};
 use crate::engine::Quartet;
 
@@ -49,35 +49,6 @@ impl Storage {
     /// version drift).
     pub fn insert_quartet_nodes(&mut self, rows: &[(Quartet, Digest)]) -> Result<()> {
         self.write(|tx| insert_quartet_nodes_in(tx, rows))
-    }
-
-    /// How many window-root rows sit in the recorded prefix (shift
-    /// below `below`). Bounded deliberately: the coordinate also
-    /// carries machine-bought rows beyond the prefix - a dispute
-    /// descent through a padding window's root stores its fanout
-    /// there, a final and correct value - so only the prefix speaks
-    /// for the open regime. Zero on a store the runner has not
-    /// processed (or an inputless epoch); the facade cross-checks
-    /// nonzero counts against the epoch's input count.
-    pub fn window_root_count(
-        &mut self,
-        epoch: u64,
-        log2_stride: u64,
-        height: u64,
-        below: u64,
-    ) -> Result<u64> {
-        let count: i64 = self.connection.query_row(
-            "SELECT COUNT(*) FROM sling_nodes
-                 WHERE epoch = ?1 AND log2_stride = ?2 AND height = ?3 AND shift < ?4",
-            params![
-                u64_to_i64(epoch),
-                u64_to_i64(log2_stride),
-                u64_to_i64(height),
-                shift_blob(&U256::from(below)),
-            ],
-            |row| row.get(0),
-        )?;
-        Ok(i64_to_u64(count))
     }
 
     /// The recorded prefix of window roots, in window order, as one

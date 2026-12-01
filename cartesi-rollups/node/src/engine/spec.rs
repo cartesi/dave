@@ -1228,9 +1228,9 @@ fn coarser_strides_bypass_the_frontier_fold() -> Result<()> {
 #[should_panic(expected = "corruption or version drift")]
 fn missing_window_root_fails_loudly() {
     // Strict rows: a recorded epoch whose window-root row is absent
-    // is corruption or version drift, and serving must PANIC - the
-    // tick loops retry errors forever, so only a panic reaches the
-    // node's loud exit path (lib.rs worker_failure).
+    // is corruption or version drift, and the first query the frontier
+    // serves must PANIC - the tick loops retry errors forever, so only a
+    // panic reaches the node's loud exit path (lib.rs worker_failure).
     let structure = S_MEDIUM;
     let (_, script) = scripts_for(&structure).remove(3); // mixed
     let log2_stride = structure.log2_uarch_span;
@@ -1253,7 +1253,14 @@ fn missing_window_root_fails_loudly() {
         structure,
         script: script.to_vec(),
     };
-    let _ = DisputeSource::new(storage, factory, 0, log2_stride);
+    let level = LevelCoords::new(
+        0,
+        U256::ZERO,
+        log2_stride,
+        structure.log2_ruler_span() - log2_stride,
+    );
+    let mut source = DisputeSource::new(storage, factory, 0, log2_stride).unwrap();
+    let _ = source.node(&level.root());
 }
 
 #[test]

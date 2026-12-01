@@ -531,10 +531,12 @@ One schema note to know about:
   (shared file, disjoint tables, private connections). Dispute positioning
   publishes boundaries into the shared content-addressed store.
   Hero construction materializes nothing: `DisputeSource::on_store` reads the
-  input count, the window-root quartet rows prepaid by the machine runner, and
-  the final boundary hash. Below window granularity, disputes replay the
-  machine like any nested level; leaf runs are not persisted. Completed-epoch
-  collection deletes released `sling_nodes` rows, window roots included.
+  pinned configuration and the input count, and the first query at or above
+  window granularity reads the window-root quartet rows prepaid by the machine
+  runner and the final boundary hash. Below window granularity, disputes
+  replay the machine like any nested level; leaf runs are not persisted.
+  Completed-epoch collection deletes released `sling_nodes` rows, window roots
+  included.
 
 ## RPC client
 

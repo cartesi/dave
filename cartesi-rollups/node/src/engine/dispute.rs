@@ -163,8 +163,6 @@ struct Frontier {
     /// count. Zero stands the fold down (an inputless epoch is all
     /// fixed point; the machine serves it as idle arithmetic).
     recorded: u64,
-    /// What padding leaves repeat: the epoch's final boundary hash.
-    padding: Digest,
     /// The tree over all window roots, folded on first touch from
     /// one range scan; O(recorded) resident (run-compressed).
     top: Option<Arc<MerkleTree>>,
@@ -237,48 +235,14 @@ impl<F: RulerFactory> DisputeSource<F> {
             "run stride wider than a window"
         );
 
-        // The frontier stands on the open regime's actual material,
-        // read as the PREFIX of window-root rows (shift < inputs):
-        // the coordinate legitimately carries machine-bought rows
-        // beyond the prefix - a dispute descent through a padding
-        // window's root stores its fanout there - and counting those
-        // once bricked reconstruction after the hero's own join. A
-        // store the runner never processed has an empty prefix, so the
-        // machine serves every quartet, which it can only where the
-        // quartet feeds at most one input: the dispute feeder feeds only
-        // its positioned window. Production never disputes such a store
-        // with inputs, since a hero starts only once the runner rolled
-        // the epoch; the engine harnesses replay wider levels on the
-        // scratch feeder. A nonzero prefix must match the closed epoch's
-        // input count exactly; anything else is corruption. The padding
-        // value is the final boundary hash.
-        let interior_height = structure.window_height(log2_run_stride);
-        let inputs = storage.input_count(epoch)?;
-        let rows = storage.window_root_count(epoch, log2_run_stride, interior_height, inputs)?;
-        // Invariant violations panic: the callers' tick loops retry
-        // Err forever, which would silently livelock the dispute on a
-        // corrupt store (the loudness doctrine, node-architecture.md).
-        let recorded = if rows == 0 {
-            0
-        } else {
-            assert_eq!(
-                rows, inputs,
-                "epoch {epoch} has {rows} window-root rows in the prefix of \
-                 {inputs} inputs: corruption or version drift"
-            );
-            inputs
-        };
-        let padding = if recorded > 0 {
-            let hash = storage.snapshot_hash(epoch, recorded)?.unwrap_or_else(|| {
-                panic!(
-                    "final boundary row missing for epoch {epoch} at input {recorded}: \
-                     corruption or version drift"
-                )
-            });
-            Digest::from(hash)
-        } else {
-            Digest::ZERO
-        };
+        // A Hero exists only for an epoch its runner rolled, and the
+        // runner commits every input's window-root row before the roll, so
+        // the frontier covers the input count. Its rows are read, strictly,
+        // on the first covered query. Tests that dispute a store the runner
+        // never processed query only below window granularity or at
+        // another stride; the engine harnesses replay wider levels on the
+        // scratch feeder.
+        let recorded = storage.input_count(epoch)?;
 
         Ok(DisputeSource {
             storage,
@@ -288,7 +252,6 @@ impl<F: RulerFactory> DisputeSource<F> {
             log2_run_stride,
             frontier: Frontier {
                 recorded,
-                padding,
                 top: None,
             },
             #[cfg(test)]
@@ -378,20 +341,32 @@ impl<F: RulerFactory> DisputeSource<F> {
     }
 
     /// The [`level0_tree`] over the recorded prefix's rows (one strict
-    /// range scan). Memoized; folding is O(recorded).
+    /// range scan), padded with the epoch's final boundary hash.
+    /// Memoized; folding is O(recorded).
     fn top_tree(&mut self) -> Result<Arc<MerkleTree>> {
         if let Some(tree) = &self.frontier.top {
             return Ok(Arc::clone(tree));
         }
+        let (epoch, recorded) = (self.epoch, self.frontier.recorded);
         let roots = self.storage.window_root_range(
-            self.epoch,
+            epoch,
             self.log2_run_stride,
             self.interior_height(),
-            self.frontier.recorded,
+            recorded,
         )?;
+        // Panics like the range scan: the tick loops retry errors forever.
+        let padding = self
+            .storage
+            .snapshot_hash(epoch, recorded)?
+            .unwrap_or_else(|| {
+                panic!(
+                    "final boundary row missing for epoch {epoch} at input {recorded}: \
+                     corruption or version drift"
+                )
+            });
         let tree = level0_tree(
             roots,
-            self.frontier.padding,
+            Digest::from(padding),
             &self.structure,
             self.log2_run_stride,
         )?;

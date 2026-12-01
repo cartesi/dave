@@ -364,11 +364,14 @@ mod tests {
         drop(machine);
         access.commit_advances(batch)?;
 
-        assert_eq!(
-            access.window_root_count(0, stride, rollups_machine::window_height(stride), 3)?,
-            3,
-            "all windows landed their root rows"
-        );
+        for window in 0..3 {
+            assert!(
+                access
+                    .quartet_node(&rollups_machine::window_root_quartet(stride, 0, window))?
+                    .is_some(),
+                "window {window} landed its root row"
+            );
+        }
 
         assert_eq!(
             access.next_input_id()?.input_index_in_epoch,
