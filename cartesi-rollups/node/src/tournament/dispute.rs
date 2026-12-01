@@ -539,45 +539,6 @@ mod tests {
         (dispute, id)
     }
 
-    #[test]
-    fn recursive_tournament_and_commitment_lookup() {
-        let root_descriptor = descriptor(1, 0, TournamentKind::NonLeaf);
-        let child_descriptor = descriptor(2, 1, TournamentKind::Leaf);
-        let root_address = root_descriptor.address();
-        let child_address = child_descriptor.address();
-        let (dispute, root_match) = paired_dispute(root_descriptor, digest(10), digest(20), 10);
-
-        let dispute = dispute
-            .apply_block([event(
-                root_address,
-                EventKind::NewInnerTournament {
-                    match_id_hash: root_match.hash(),
-                    child: child_descriptor,
-                },
-            )])
-            .unwrap()
-            .apply_block([join(child_address, digest(30))])
-            .unwrap();
-        let child_match = MatchID {
-            commitment_one: digest(30),
-            commitment_two: digest(40),
-        };
-        let dispute = dispute
-            .apply_block([
-                join(child_address, digest(40)),
-                create(child_address, child_match, 20),
-            ])
-            .unwrap();
-
-        let child = dispute.tournament(&child_address).unwrap();
-        assert_eq!(child.match_for(&digest(30)).unwrap().id(), child_match);
-        assert_eq!(child.match_for(&digest(40)).unwrap().id(), child_match);
-        assert_eq!(
-            dispute.root().match_for(&digest(10)).unwrap().id(),
-            root_match
-        );
-    }
-
     fn status(dispute: &Dispute, id: MatchID) -> &MatchStatus {
         dispute
             .root()

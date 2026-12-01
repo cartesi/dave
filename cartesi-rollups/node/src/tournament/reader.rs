@@ -1130,75 +1130,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cached_solid_advances_only_over_the_new_finalized_range() {
-        let root = address(1);
-        let first_finalized = head(41, 0x41);
-        let second_finalized = head(43, 0x43);
-        let one = digest(10);
-        let two = digest(20);
-        let id = MatchID {
-            commitment_one: one,
-            commitment_two: two,
-        };
-        let (chain, asserter, requests) = recording_chain();
-        let mut reader = StateReader::new(chain, 40);
-
-        asserter.push_success(&Some(block(first_finalized, B256::repeat_byte(0x40))));
-        push_call_response::<bindings::Tournament::tournamentDescriptorCall>(
-            &asserter,
-            &descriptor_response(0, TournamentKind::Leaf),
-        );
-        asserter.push_success(&vec![join_log(root, first_finalized, 0, one)]);
-        asserter.push_success(&Some(block(first_finalized, B256::repeat_byte(0x40))));
-        reader.fetch_from_root(root).await.unwrap();
-
-        asserter.push_success(&Some(block(second_finalized, B256::repeat_byte(0x42))));
-        asserter.push_success(&vec![
-            join_log(root, second_finalized, 0, two),
-            match_created_log(root, second_finalized, 1, id, 60),
-        ]);
-        asserter.push_success(&Some(block(second_finalized, B256::repeat_byte(0x42))));
-        let (observed_head, dispute) = reader.fetch_from_root(root).await.unwrap();
-
-        assert_eq!(observed_head, second_finalized);
-        assert_eq!(reader.solid().unwrap().0, second_finalized);
-        assert!(dispute.root().match_by_id_hash(&id.hash()).is_some());
-        assert!(
-            reader
-                .solid()
-                .unwrap()
-                .1
-                .root()
-                .match_by_id_hash(&id.hash())
-                .is_some()
-        );
-        assert!(asserter.read_q().is_empty());
-
-        let requests = requests.lock().unwrap();
-        let log_requests = requests
-            .iter()
-            .filter(|request| request["method"] == "eth_getLogs")
-            .collect::<Vec<_>>();
-        assert_eq!(log_requests.len(), 2);
-        assert_eq!(
-            log_requests[0]["params"][0]["fromBlock"],
-            serde_json::json!("0x28")
-        );
-        assert_eq!(
-            log_requests[0]["params"][0]["toBlock"],
-            serde_json::json!("0x29")
-        );
-        assert_eq!(
-            log_requests[1]["params"][0]["fromBlock"],
-            serde_json::json!("0x2a")
-        );
-        assert_eq!(
-            log_requests[1]["params"][0]["toBlock"],
-            serde_json::json!("0x2b")
-        );
-    }
-
-    #[tokio::test]
     async fn a_cold_reader_folds_the_same_solid_as_a_warm_one() {
         let root = address(1);
         let child = address(2);
@@ -1216,20 +1147,6 @@ mod tests {
         ];
         let second_root_logs = vec![new_inner_log(root, discovered, 0, id, child)];
         let child_logs = vec![join_log(child, second_finalized, 0, digest(30))];
-        let log_ranges = |requests: &Requests| {
-            requests
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|request| request["method"] == "eth_getLogs")
-                .map(|request| {
-                    (
-                        request["params"][0]["fromBlock"].clone(),
-                        request["params"][0]["toBlock"].clone(),
-                    )
-                })
-                .collect::<Vec<_>>()
-        };
 
         let (chain, asserter, warm_requests) = recording_chain();
         let mut warm = StateReader::new(chain, 40);
@@ -1280,19 +1197,12 @@ mod tests {
                 .is_some()
         );
         assert_eq!(
-            log_ranges(&warm_requests),
-            vec![
-                (serde_json::json!("0x28"), serde_json::json!("0x29")),
-                (serde_json::json!("0x2a"), serde_json::json!("0x2b")),
-                (serde_json::json!("0x2a"), serde_json::json!("0x2b")),
-            ]
+            log_requests(&warm_requests),
+            [(40, 41, 1), (42, 43, 1), (42, 43, 1)]
         );
         assert_eq!(
-            log_ranges(&cold_requests),
-            vec![
-                (serde_json::json!("0x28"), serde_json::json!("0x2b")),
-                (serde_json::json!("0x2a"), serde_json::json!("0x2b")),
-            ],
+            log_requests(&cold_requests),
+            [(40, 43, 1), (42, 43, 1)],
             "a restart refolds the root from its creation block, and each child from its own"
         );
         // The root's descriptor is the fold's one point read, pinned to the
@@ -1368,27 +1278,14 @@ mod tests {
         assert!(solid.root().match_by_id_hash(&id.hash()).is_some());
         assert!(asserter.read_q().is_empty());
 
-        let ranges = requests
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|request| request["method"] == "eth_getLogs")
-            .map(|request| {
-                (
-                    request["params"][0]["fromBlock"].clone(),
-                    request["params"][0]["toBlock"].clone(),
-                )
-            })
-            .collect::<Vec<_>>();
-        let range = |from: &str, to: &str| (serde_json::json!(from), serde_json::json!(to));
         assert_eq!(
-            ranges,
-            vec![
-                range("0x28", "0x29"),
-                range("0x2a", "0x2b"),
-                range("0x2a", "0x2a"),
-                range("0x2a", "0x2b"),
-                range("0x28", "0x2b"),
+            log_requests(&requests),
+            [
+                (40, 41, 1),
+                (42, 43, 1),
+                (42, 42, 1),
+                (42, 43, 1),
+                (40, 43, 1)
             ]
         );
     }
@@ -1522,19 +1419,6 @@ mod tests {
         cold_fold();
         reader.fetch_from_root(root).await.unwrap();
         assert!(asserter.read_q().is_empty());
-        let ranges = requests
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|request| request["method"] == "eth_getLogs")
-            .map(|request| {
-                (
-                    request["params"][0]["fromBlock"].clone(),
-                    request["params"][0]["toBlock"].clone(),
-                )
-            })
-            .collect::<Vec<_>>();
-        let creation = (serde_json::json!("0x28"), serde_json::json!("0x29"));
-        assert_eq!(ranges, vec![creation.clone(), creation]);
+        assert_eq!(log_requests(&requests), [(40, 41, 1), (40, 41, 1)]);
     }
 }

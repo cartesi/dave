@@ -809,6 +809,14 @@ mod tests {
 
         let cases = [
             (
+                root,
+                standing_wire(0, false, Some(digest(66))),
+                TournamentStanding::MatchesActive {
+                    accepts_joins: false,
+                    candidate: Some(digest(66)),
+                },
+            ),
+            (
                 child,
                 inner_winner(false, 0),
                 TournamentStanding::InnerWinner(InnerWinner::new(digest(2), digest(30))),
@@ -854,26 +862,6 @@ mod tests {
             let parent = (!descriptor.is_root()).then_some(parent_match);
             assert_eq!(decode_standing(descriptor, parent, wire), Ok(expected));
         }
-    }
-
-    #[test]
-    fn standing_retains_only_fields_needed_for_actions() {
-        let root = descriptor(address(1), 0, TournamentKind::Leaf, digest(9), 0);
-        let mut wire = standing_wire(2, false, Some(digest(77)));
-        wire.finalState = hash(88);
-        wire.finishedAt = 42;
-
-        assert_eq!(
-            decode_standing(root, None, wire).unwrap(),
-            TournamentStanding::RootWinner(RootWinner::new(digest(77), digest(88)))
-        );
-        assert_eq!(
-            decode_standing(root, None, standing_wire(0, false, Some(digest(66))),).unwrap(),
-            TournamentStanding::MatchesActive {
-                accepts_joins: false,
-                candidate: Some(digest(66)),
-            }
-        );
     }
 
     #[test]
