@@ -301,7 +301,9 @@ contract BoundedOneLevelDelayTest is Test, BoundedOneLevelDelayModel {
         uint8 height
     ) private pure returns (uint8) {
         // This is a compact golden table for the 144 cells enumerated above,
-        // not an induction claim outside the bounded domain.
+        // not an induction claim outside the bounded domain: the pair count
+        // below equals ceil(log2(claims)) for 2 to 6 claims, and past the
+        // box the maximum follows the logarithm (docs/prt-delay-bound.md).
         if (claims == 1) return allowance;
 
         uint8 cappedBudget =
