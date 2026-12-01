@@ -456,12 +456,11 @@ impl TransactionLane {
             self.validate(label, request)?;
         }
         let base = self.mined_nonce_at_latest().await?;
-        let fees = normalize_fees(
-            self.read_provider
-                .estimate_eip1559_fees()
-                .await
-                .context("failed to estimate fees for the wave")?,
-        );
+        let fees = self
+            .read_provider
+            .estimate_eip1559_fees()
+            .await
+            .context("failed to estimate fees for the wave")?;
 
         let mut reports = Vec::with_capacity(wave.len());
         let mut nonce = base;
@@ -807,11 +806,6 @@ fn replacement_fees(quote: Eip1559Estimation) -> Eip1559Estimation {
         max_fee_per_gas: quote.max_fee_per_gas,
         max_priority_fee_per_gas: quote.max_fee_per_gas,
     }
-}
-
-fn normalize_fees(mut fees: Eip1559Estimation) -> Eip1559Estimation {
-    fees.max_fee_per_gas = fees.max_fee_per_gas.max(fees.max_priority_fee_per_gas);
-    fees
 }
 
 // The pool and revert wordings below are checked against geth and anvil,
@@ -1166,15 +1160,6 @@ mod tests {
             }
             other => panic!("unexpected error: {other:?}"),
         }
-    }
-
-    #[test]
-    fn normalized_fees_never_price_priority_above_the_cap() {
-        let skewed = Eip1559Estimation {
-            max_fee_per_gas: 5,
-            max_priority_fee_per_gas: 9,
-        };
-        assert_eq!(normalize_fees(skewed).max_fee_per_gas, 9);
     }
 
     #[test]
