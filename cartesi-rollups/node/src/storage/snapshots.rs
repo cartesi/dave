@@ -17,15 +17,13 @@
 //! its row fails loudly (write-once cell semantics, checked by
 //! insert_snapshot_in).
 //!
-//! Dispute-positioning reads are best-effort floors: any stored point
-//! at or before the target only shortens replays, so an unavailable
-//! intermediate may be skipped. The runner's newest boundary is
-//! different: it is the durable cursor, so a row whose directory
-//! vanished is a fatal storage-invariant violation. Provenance is the
+//! A row names a present directory whose machine hashes to the row.
+//! Anything else is local damage, reported and never healed: a load
+//! verifies the root against its row before mutation, and a vanished
+//! directory fails the load or clone that reaches it. Provenance is the
 //! writer's contract: a row must name the boundary its machine truly
-//! sits at; runner loads verify that root before mutation, while the
-//! quartet cache's collision tripwire cross-checks resumed against
-//! replayed computation wherever they overlap.
+//! sits at; the quartet cache's collision tripwire cross-checks resumed
+//! against replayed computation wherever they overlap.
 //!
 //! The write side is filesystem-first, database-second: staged
 //! machines are root-verified, synced, and renamed durably without
@@ -51,29 +49,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 //
 // Stores
 //
-
-/// The runner's durable cursor must always have its stored machine.
-/// It does not silently roll that cursor back to an earlier checkpoint;
-/// replay and republication would be a separate recovery protocol. A
-/// missing path therefore means a storage bug or an underlying
-/// filesystem failure, not retryable work.
-pub(super) fn assert_runner_boundary_dir(path: &Path, epoch: u64, input: u64) {
-    match std::fs::metadata(path) {
-        Ok(metadata) => assert!(
-            metadata.is_dir(),
-            "durable runner boundary is not a directory: epoch {epoch}, input {input}, path `{}`; database and filesystem disagree",
-            path.display()
-        ),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => panic!(
-            "durable runner boundary vanished: epoch {epoch}, input {input}, path `{}`; database and filesystem disagree",
-            path.display()
-        ),
-        Err(error) => panic!(
-            "durable runner boundary is inaccessible: epoch {epoch}, input {input}, path `{}`: {error}; database and filesystem cannot be verified",
-            path.display()
-        ),
-    }
-}
 
 /// Verifies the database row against the machine loaded from its
 /// directory before the runner can mutate it.
@@ -207,53 +182,51 @@ impl Storage {
 //
 
 impl Storage {
-    /// The nearest stored boundary at or before `input` of the epoch,
-    /// skipping rows whose directories vanished (a missing snapshot
-    /// only lengthens a replay, never wrongs it). The epoch start is
-    /// the floor; its absence is an error, not a miss.
+    /// The nearest stored boundary at or before `input` of the epoch.
+    /// The epoch start is the floor; its absence is an error, not a miss.
     pub fn nearest_boundary_at_or_before(
         &mut self,
         epoch_number: u64,
         input: u64,
     ) -> Result<(InputBoundary, PathBuf)> {
-        let candidates = self.read(|tx| {
-            let mut stmt = tx.prepare_cached(
-                r#"
+        let nearest = self.read(|tx| {
+            Ok(tx
+                .prepare_cached(
+                    r#"
                     SELECT input_number, state_hash
                     FROM epoch_snapshot_info
                     WHERE epoch_number = ?1 AND input_number <= ?2
                     ORDER BY input_number DESC
+                    LIMIT 1
                     "#,
-            )?;
-
-            let rows = stmt.query_map(
-                params![u64_to_i64(epoch_number), u64_to_i64(input)],
-                |row| {
-                    Ok((
-                        InputBoundary(i64_to_u64(row.get::<_, i64>(0)?)),
-                        row.get::<_, Vec<u8>>(1)?,
-                    ))
-                },
-            )?;
-
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                )?
+                .query_row(
+                    params![u64_to_i64(epoch_number), u64_to_i64(input)],
+                    |row| {
+                        Ok((
+                            InputBoundary(i64_to_u64(row.get::<_, i64>(0)?)),
+                            row.get::<_, Vec<u8>>(1)?,
+                        ))
+                    },
+                )
+                .optional()?)
         })?;
 
-        for (boundary, hash) in candidates {
-            let path = snapshot_path(self.state_dir(), &blob_to_hash(hash)?);
-            if path.exists() {
-                return Ok((boundary, path));
-            }
-        }
-        Err(StorageError::DataNotFound {
-            description: format!(
-                "no stored boundary at or before input {input} of epoch {epoch_number} \
-                 (the epoch start is the guaranteed floor)"
-            ),
-        })
+        let Some((boundary, hash)) = nearest else {
+            return Err(StorageError::DataNotFound {
+                description: format!(
+                    "no stored boundary at or before input {input} of epoch {epoch_number} \
+                     (the epoch start is the guaranteed floor)"
+                ),
+            });
+        };
+        Ok((
+            boundary,
+            snapshot_path(self.state_dir(), &blob_to_hash(hash)?),
+        ))
     }
 
-    /// The directory of a registered boundary, whether or not it survives.
+    /// The directory a registered boundary names.
     pub fn snapshot_dir(
         &mut self,
         epoch_number: u64,
@@ -274,16 +247,7 @@ impl Storage {
     pub fn latest_snapshot(&mut self) -> Result<RollupsMachine> {
         let (epoch_number, input_number, expected_hash) = self.read(latest_boundary_in)?;
         let path = snapshot_path(self.state_dir(), &expected_hash);
-        assert_runner_boundary_dir(&path, epoch_number, input_number);
-        let mut machine = match RollupsMachine::new(&path, epoch_number, input_number) {
-            Ok(machine) => machine,
-            Err(error) => {
-                // Promote a path that disappeared during the load to
-                // the fatal invariant; other load errors can retry.
-                assert_runner_boundary_dir(&path, epoch_number, input_number);
-                return Err(error.into());
-            }
-        };
+        let mut machine = RollupsMachine::new(&path, epoch_number, input_number)?;
         assert_runner_boundary_root(
             &mut machine,
             &expected_hash,
@@ -509,10 +473,10 @@ mod tests {
         let _ = s.insert_boundary(7, 3, &[6u8; 32]);
     }
 
-    /// The floor query answers the nearest surviving boundary,
-    /// skipping rows whose directories vanished.
+    /// The floor query answers the nearest boundary at or before the
+    /// target.
     #[test]
-    fn nearest_boundary_answers_the_floor_and_self_heals() {
+    fn nearest_boundary_answers_the_floor() {
         let (_handle, mut s) = setup_storage();
         let dirs: Vec<PathBuf> = (1..=4u8)
             .map(|byte| stub_snapshot(&s, &[byte; 32]))
@@ -530,11 +494,6 @@ mod tests {
         expect(&mut s, 10, 10, &dirs[1]);
         expect(&mut s, 25, 20, &dirs[2]);
         expect(&mut s, 1 << 23, 30, &dirs[3]);
-
-        // Boundary 20's directory vanishes; its row is skipped and
-        // the floor falls back to 10.
-        std::fs::remove_dir(&dirs[2]).unwrap();
-        expect(&mut s, 25, 10, &dirs[1]);
 
         // A different epoch has no floor at all.
         assert!(s.nearest_boundary_at_or_before(6, 100).is_err());

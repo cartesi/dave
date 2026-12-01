@@ -279,14 +279,6 @@ impl Storage {
                 boundary_hash,
             })
         })?;
-        // This runs before the caller considers readiness, so an
-        // idle open tail cannot hide a dangling durable cursor behind
-        // the runner's polling loop.
-        super::snapshots::assert_runner_boundary_dir(
-            &snapshot_path(&self.state_dir, &plan.boundary_hash),
-            plan.epoch,
-            plan.boundary_input,
-        );
         self.gc_completed_epochs()?;
         Ok(plan)
     }
@@ -326,18 +318,9 @@ impl Storage {
         hash: Hash,
     ) -> Result<(RollupsMachine, AdvanceBatch)> {
         let path = snapshot_path(&self.state_dir, &hash);
-        super::snapshots::assert_runner_boundary_dir(&path, epoch, input);
         let log2_run_stride = self.sling_config()?.geometry.root_stride();
         let base = Durable::at(&path)?;
-        let working = match self.checkout(&base) {
-            Ok(working) => working,
-            Err(error) => {
-                // Promote a source that disappeared during checkout
-                // to the fatal invariant; other clone errors retry.
-                super::snapshots::assert_runner_boundary_dir(&path, epoch, input);
-                return Err(error.into());
-            }
-        };
+        let working = self.checkout(&base)?;
         let batch = AdvanceBatch {
             epoch,
             boundary_input: input,
@@ -348,13 +331,7 @@ impl Storage {
         };
         // The machine owns its working clone: a failed load, or a failed
         // root verification below, removes it.
-        let mut machine = match RollupsMachine::load_shared(working, epoch, input) {
-            Ok(machine) => machine,
-            Err(error) => {
-                super::snapshots::assert_runner_boundary_dir(&path, epoch, input);
-                return Err(error.into());
-            }
-        };
+        let mut machine = RollupsMachine::load_shared(working, epoch, input)?;
         super::snapshots::assert_runner_boundary_root(&mut machine, &hash, &path, epoch, input);
 
         Ok((machine, batch))
@@ -542,14 +519,6 @@ impl Storage {
         input: u64,
         hash: Hash,
     ) -> Result<(RollupsMachine, AdvanceBatch)> {
-        // The asserts shared with the runner speak of its boundary: a
-        // crossing's missing floor is named here, for what it is.
-        let floor = snapshot_path(&self.state_dir, &hash);
-        assert!(
-            floor.is_dir(),
-            "dispute crossing floor is not a readable directory: epoch {epoch}, input {input}, path `{}`; database and filesystem disagree",
-            floor.display()
-        );
         self.begin_advances_at(epoch, input, hash)
     }
 
@@ -825,43 +794,6 @@ mod tests {
         s.insert_quartet_nodes(&rows).unwrap();
     }
 
-    /// Missing intermediate snapshots only lengthen dispute replay,
-    /// but the newest boundary is the runner's durable cursor. The
-    /// cursor is checked even when the open epoch has no publishable
-    /// tail and would otherwise idle.
-    #[test]
-    #[should_panic(expected = "durable runner boundary vanished: epoch 0, input 1")]
-    fn missing_latest_boundary_is_strict_while_dispute_floor_falls_back() {
-        let (_handle, mut s) = setup_storage();
-        let epoch_start = s.snapshot_dir(0, 0).unwrap().unwrap();
-        append_inputs(&mut s, 0, 1);
-
-        // A row whose directory never existed: vanished from the start.
-        s.insert_boundary(0, 1, &[0xA5; 32]).unwrap();
-
-        assert_eq!(
-            s.nearest_boundary_at_or_before(0, 1).unwrap(),
-            (crate::engine::InputBoundary(0), epoch_start)
-        );
-
-        // Boundary equals input count in an open epoch: this plan
-        // would be idle if the durable cursor still existed.
-        let _ = s.advance_plan(DEFAULT_SNAPSHOT_GAP_INPUTS);
-    }
-
-    /// A plan only pins database identity. The loader checks the
-    /// referenced directory again before opening its working clone.
-    #[test]
-    #[should_panic(expected = "durable runner boundary vanished: epoch 0, input 0")]
-    fn planned_boundary_that_vanishes_before_load_is_fatal() {
-        let (_handle, mut s) = setup_storage();
-        let plan = s.advance_plan(DEFAULT_SNAPSHOT_GAP_INPUTS).unwrap();
-        assert!(plan.inputs.is_empty());
-
-        std::fs::remove_dir_all(s.snapshot_dir(0, 0).unwrap().unwrap()).unwrap();
-        let _ = s.begin_planned_advances(&plan);
-    }
-
     /// A loadable directory under the wrong row hash is corruption,
     /// not retryable machine work. The cleanup guard must also remove
     /// the working clone created before verification.
@@ -1117,17 +1049,6 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .filter(|name| name.starts_with(".work-"))
             .collect()
-    }
-
-    /// A crossing that finds no directory at its floor says so in its own
-    /// words, not the runner's.
-    #[test]
-    #[should_panic(
-        expected = "dispute crossing floor is not a readable directory: epoch 0, input 1"
-    )]
-    fn a_crossing_names_its_missing_floor() {
-        let (_handle, s) = setup_storage();
-        let _ = s.begin_crossing(0, 1, [0xA5; 32]);
     }
 
     /// Dispute crossing: accepted, accepted, rejected, then published.
