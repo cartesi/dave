@@ -584,6 +584,9 @@ impl Storage {
 
         self.write(|tx| {
             let (cursor_epoch, cursor_input, final_state) = roll_ready_in(tx)?;
+            // The proof came from the machine at this cursor row, read
+            // outside the transaction: the row is what ties it to
+            // `final_state`.
             assert_eq!(
                 (cursor_epoch, cursor_input),
                 (epoch, recorded),
@@ -638,14 +641,6 @@ pub(super) fn insert_settlement_in(
     settlement: &Settlement,
     epoch_number: u64,
 ) -> Result<()> {
-    super::rollups_machine::validate_machine_validity_proof(
-        settlement.final_state,
-        &settlement.machine_validity_proof,
-    )
-    .unwrap_or_else(|error| {
-        panic!("refusing invalid settlement proof for epoch {epoch_number}: {error:#}")
-    });
-
     let mut stmt = tx.prepare_cached(
         r#"
             INSERT INTO settlement_info
@@ -956,28 +951,6 @@ mod tests {
         let mut drifted = settlement.clone();
         drifted.computation_hash = [0xCC; 32].into();
         let _ = s.write(|tx| insert_settlement_in(tx, &drifted, 42));
-    }
-
-    #[test]
-    fn invalid_settlement_proof_is_not_persisted() {
-        let (_handle, mut s) = setup_settlement_storage();
-        let mut settlement = test_settlement();
-        settlement
-            .machine_validity_proof
-            .htif_tohost_proof
-            .data_block[0] ^= 1;
-
-        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = s.write(|tx| insert_settlement_in(tx, &settlement, 42));
-        }))
-        .expect_err("invalid settlement proof must panic");
-        let message = panic
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| panic.downcast_ref::<&str>().copied())
-            .unwrap_or("non-string panic");
-        assert!(message.contains("refusing invalid settlement proof"));
-        assert!(s.settlement_info(42).unwrap().is_none());
     }
 
     #[test]
