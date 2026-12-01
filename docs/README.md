@@ -39,7 +39,8 @@ PRT contract engineering:
 
 - [prt-delay-bound.md](prt-delay-bound.md) - the derivation record behind
   dispute-game.md's delay-bound invariants: potential-function bound,
-  adversarial traces, finite-state model, multi-level attack shapes.
+  adversarial traces, finite-state model, the two-level bound and its
+  attack.
 - [prt-refund-accounting.md](prt-refund-accounting.md) - the work-reserve,
   population, terminal-payment, and conservation argument.
 - [prt-contract-testing.md](prt-contract-testing.md) - Foundry test ownership,

@@ -208,7 +208,9 @@ investigative, not a correctness claim.
 
 Do not claim more than the maintained evidence establishes:
 
-- there is no general recursive adversarial-arrival liveness proof;
+- the two-level delay bound (docs/prt-delay-bound.md) holds only under
+  prompt cleanup and available transaction capacity, and there is no general
+  recursive adversarial-arrival liveness proof;
 - the exact `floor(K / 2)` running-clock invariant is single-level; sealed
   inner matches pause both parent clocks and delegate their obligation;
 - a well-formed table does not prove that clients build the same commitments;

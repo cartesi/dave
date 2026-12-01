@@ -497,8 +497,9 @@ commitment at every level; if the correct participant follows the eager
 strategy below and the adversary's cumulative censorship of its transactions
 across the root and every linked descendant is at most `C`, then its clock
 never expires in any tournament it enters, it is never eliminated, and a
-finished root carries its final state. Termination and the delay bound stay
-separate non-claims.
+finished root carries its final state. Termination and delay are bounded
+separately and conditionally (prt-delay-bound.md, "Two-level bound"); they
+are not part of this claim.
 
 The strategy, as latency bounds: the root join lands within `G` of the
 root's start; each child join within `T + G` of the seal that created the
