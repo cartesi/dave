@@ -72,7 +72,7 @@ impl MachineRunner {
         })
     }
 
-    pub fn start(&mut self) -> Result<()> {
+    pub fn start(&mut self) -> Result<std::convert::Infallible> {
         loop {
             // A failed pass is retried, not fatal: a failed batch
             // commits nothing and the next pass re-executes it, so

@@ -34,8 +34,9 @@ mod test_machine;
 
 use args::NodeConfig;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use log::info;
+use std::convert::Infallible;
 use tokio::task::{JoinError, JoinHandle};
 
 use crate::blockchain_reader::BlockchainReader;
@@ -49,8 +50,8 @@ use crate::sync::StopSignals;
 /// select arms - deliberately not a Worker abstraction, so each edit
 /// stays obvious and local. Errors return through JoinHandles. It returns
 /// at the first stop signal (SIGINT or SIGTERM), Ok, or at the first worker
-/// exit, a failure even on Ok: no worker returns on its own, so silence is
-/// not success. Nothing drains: every stop is a crash, which the node
+/// exit, always a failure: a worker's loop leaves only by an error or a
+/// panic. Nothing drains: every stop is a crash, which the node
 /// survives by design, so the caller ends the process with the workers
 /// still running (main.rs).
 pub async fn run(config: NodeConfig) -> Result<()> {
@@ -65,18 +66,17 @@ pub async fn run(config: NodeConfig) -> Result<()> {
     // epoch manager's task and hands its runtime worker off before
     // machine work (hero::machine_work), so a long commitment build
     // stalls only the manager itself.
-    let machine_runner: JoinHandle<Result<()>> = {
+    let machine_runner: JoinHandle<Result<Infallible>> = {
         let params = config.clone();
         tokio::task::spawn_blocking(move || {
             let storage = params.storage()?;
             let mut machine_runner =
                 MachineRunner::new(storage, params.snapshot_gap_inputs, params.sleep_duration)?;
-            machine_runner.start()?;
-            Ok(())
+            machine_runner.start()
         })
     };
 
-    let blockchain_reader: JoinHandle<Result<()>> = {
+    let blockchain_reader: JoinHandle<Result<Infallible>> = {
         let params = config.clone();
         tokio::spawn(async move {
             let storage = params.storage()?;
@@ -87,7 +87,7 @@ pub async fn run(config: NodeConfig) -> Result<()> {
         })
     };
 
-    let epoch_manager: JoinHandle<Result<()>> = {
+    let epoch_manager: JoinHandle<Result<Infallible>> = {
         let params = config.clone();
         tokio::spawn(async move {
             // The manager owns the durable epoch-completion cursor.
@@ -103,8 +103,7 @@ pub async fn run(config: NodeConfig) -> Result<()> {
                 storage,
                 params.sleep_duration,
             );
-            epoch_manager.execution_loop(chain).await?;
-            Ok(())
+            epoch_manager.execution_loop(chain).await
         })
     };
 
@@ -121,11 +120,12 @@ pub async fn run(config: NodeConfig) -> Result<()> {
     }
 }
 
-/// A worker's exit, which no stop requested, so even a clean return is a
-/// failure.
-fn worker_failure(name: &str, joined: std::result::Result<Result<()>, JoinError>) -> anyhow::Error {
+/// A worker's exit, which no stop requested.
+fn worker_failure(
+    name: &str,
+    joined: std::result::Result<Result<Infallible>, JoinError>,
+) -> anyhow::Error {
     match joined {
-        Ok(Ok(())) => anyhow!("{name} stopped unexpectedly"),
         Ok(Err(e)) => e.context(format!("{name} failed")),
         Err(join_error) => Panicked(format!("{name} panicked: {join_error}")).into(),
     }
@@ -143,9 +143,7 @@ mod tests {
         assert_eq!(exit_code(&worker_failure("epoch manager", terminal)), 30);
         let panicked = tokio::spawn(async { panic!("worker bug") }).await;
         assert_eq!(exit_code(&worker_failure("machine runner", panicked)), 101);
-        assert_eq!(
-            exit_code(&worker_failure("blockchain reader", Ok(Ok(())))),
-            1
-        );
+        let failed = Ok(Err(anyhow::anyhow!("provider down")));
+        assert_eq!(exit_code(&worker_failure("blockchain reader", failed)), 1);
     }
 }

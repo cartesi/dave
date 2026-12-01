@@ -101,7 +101,7 @@ impl EpochManager {
         }
     }
 
-    pub async fn execution_loop(mut self, chain: Chain) -> Result<()> {
+    pub async fn execution_loop(mut self, chain: Chain) -> Result<std::convert::Infallible> {
         loop {
             match self.tick(&chain).await {
                 Ok(ticked) => {
