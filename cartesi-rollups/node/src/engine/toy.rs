@@ -10,7 +10,7 @@ use super::stf::Stf;
 use super::structure::Structure;
 use crate::merkle::Digest;
 use alloy::primitives::U256;
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 /// How a toy input's processing ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,7 +175,7 @@ impl Stf for ToyStf {
         let scripted = self
             .script
             .get(self.fed)
-            .expect("toy script must cover every fed input")
+            .with_context(|| format!("toy script has no input {window}"))?
             .clone();
         self.fed += 1;
         self.checkpoint = self.counter;
