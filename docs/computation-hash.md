@@ -52,9 +52,9 @@ for the field layout: input index =
 
 Primitive widths are referenced directly through
 `cartesi_machine::constants::rollup`, Lua's `cartesi.ROLLUP_LOG2_MAX_*`, or
-the generated Solidity `EmulatorConstants`. Dave-owned constants are derived
-quantities such as the input-window width, ruler width, and field masks. A
-width is `k`, a span is `2^k`, and a mask is `2^k - 1`; keep those concepts
+the generated Solidity `EmulatorConstants`. The node derives the input-window
+and ruler widths from them in `Structure` and defines no field masks. A width
+is `k`, a span is `2^k`, and a mask is `2^k - 1`; keep those concepts
 distinct when changing the coordinate code.
 
 `CartesiStateTransition` accepts only counters inside this 92-bit epoch span.
@@ -191,8 +191,7 @@ that is easy (reload a snapshot). On-chain it must be provable, which is
 the trick:
 
 - The emulator reserves a dedicated memory slot for the pre-input root hash
-  (`CM_AR_SHADOW_REVERT_ROOT_HASH_START`, re-exported as
-  `CHECKPOINT_ADDRESS` in `engine/constants.rs`).
+  (`CM_AR_SHADOW_REVERT_ROOT_HASH_START`).
 - At each input boundary, `send_cmio_response` receives the current root as
   an argument and records it in that slot as part of the same logged
   operation that delivers the input. There is no separate checkpoint write

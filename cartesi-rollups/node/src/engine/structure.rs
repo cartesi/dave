@@ -36,13 +36,20 @@ impl Structure {
         log2_uarch_span: LOG2_MAX_UARCH_CYCLES_PER_MCYCLE,
     };
 
-    pub fn log2_ruler_span(&self) -> u64 {
+    pub const fn log2_ruler_span(&self) -> u64 {
         self.log2_input_span + self.log2_barch_span + self.log2_uarch_span
     }
 
     /// Meta-cycles in one input window.
-    pub fn log2_window_span(&self) -> u64 {
+    pub const fn log2_window_span(&self) -> u64 {
         self.log2_barch_span + self.log2_uarch_span
+    }
+
+    /// The height of one window's subtree sampled at `log2_stride`: at the
+    /// root stride, the window-root quartet the runner writes and the
+    /// dispute facade reads.
+    pub const fn window_height(&self, log2_stride: u64) -> u64 {
+        self.log2_window_span() - log2_stride
     }
 
     #[cfg(test)]

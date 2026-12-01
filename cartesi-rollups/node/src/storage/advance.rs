@@ -1154,7 +1154,7 @@ mod tests {
                 let mut builder = MerkleBuilder::default();
                 builder.append_repeated(
                     hash,
-                    1u64 << (crate::engine::constants::LOG2_EPOCH_RULER_SPAN
+                    1u64 << (crate::engine::Structure::PRODUCTION.log2_ruler_span()
                         - geometry.root_stride()),
                 );
                 builder.build().root_hash()

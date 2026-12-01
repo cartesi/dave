@@ -396,7 +396,7 @@ mod tests {
             builder.append_repeated(Digest::new([1; 32]), 7u64);
             builder.append_repeated(
                 machine_hash,
-                (1u64 << (crate::engine::constants::LOG2_EPOCH_RULER_SPAN - stride)) - 7,
+                (1u64 << (crate::engine::Structure::PRODUCTION.log2_ruler_span() - stride)) - 7,
             );
             builder.build().root_hash()
         };
@@ -419,7 +419,7 @@ mod tests {
             0,
             alloy::primitives::U256::ZERO,
             stride,
-            crate::engine::constants::LOG2_EPOCH_RULER_SPAN - stride,
+            crate::engine::Structure::PRODUCTION.log2_ruler_span() - stride,
         )
         .root();
         assert_eq!(source.node(&root)?, expected_root);

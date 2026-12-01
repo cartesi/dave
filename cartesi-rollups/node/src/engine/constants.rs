@@ -1,40 +1,8 @@
-//! Dave-derived values built from the emulator's canonical rollup geometry.
-//! The primitive field widths stay owned by `cartesi_machine::constants::rollup`;
-//! this module contains only masks and aggregate spans derived from that
-//! authority, plus the named checkpoint address and the uarch state's node
-//! used by Dave.
-
-use cartesi_machine::constants::rollup::{
-    LOG2_MAX_ADVANCE_STATES_PER_EPOCH, LOG2_MAX_MCYCLES_PER_ADVANCE_STATE,
-    LOG2_MAX_UARCH_CYCLES_PER_MCYCLE,
-};
-
-/// The mask of the low `k` bits, for `k` below 64. At 64, which the
-/// assert admits, the shift wraps and the answer is 0, not all ones.
-pub const fn max_uint(k: u64) -> u64 {
-    assert!(k <= u64::BITS as u64);
-    (1u64.wrapping_shl(k as u32)).wrapping_sub(1)
-}
-
-pub const UARCH_MASK_TO_BARCH: u64 = max_uint(LOG2_MAX_UARCH_CYCLES_PER_MCYCLE);
-
-/// Meta-cycles in one input window: log2.
-pub const LOG2_INPUT_WINDOW_SPAN: u64 =
-    LOG2_MAX_MCYCLES_PER_ADVANCE_STATE + LOG2_MAX_UARCH_CYCLES_PER_MCYCLE;
-
-/// Meta-cycles in one epoch ruler: log2.
-pub const LOG2_EPOCH_RULER_SPAN: u64 = LOG2_MAX_ADVANCE_STATES_PER_EPOCH + LOG2_INPUT_WINDOW_SPAN;
-
-/// Re-export of the emulator's dedicated memory slot for the pre-input root
-/// hash (a.k.a. `CM_AR_SHADOW_REVERT_ROOT_HASH_START`, currently `0xfe0`).
-///
-/// The emulator's send-CMIO primitive records the supplied pre-input root at
-/// this address, and the reset primitive substitutes it after a rejected
-/// input. The Solidity side mirrors the emulator through step's auto-generated
-/// `EmulatorConstants.REVERT_ROOT_HASH_ADDRESS`;
-/// `tests::test_emulator_and_step_agree_on_revert_address` asserts the two
-/// stay in sync after any emulator or step bump.
-pub use cartesi_machine::constants::ar::SHADOW_REVERT_ROOT_HASH_START as CHECKPOINT_ADDRESS;
+//! The uarch state's node Dave reads, and the guardrails that hold the linked
+//! emulator, solidity-step and DaveConsensus's vendored step to the same
+//! addresses, pristine uarch, HTIF fields and meta-cycle field widths. The
+//! widths themselves stay owned by `cartesi_machine::constants::rollup`, and
+//! `Structure` derives the node's spans from them.
 
 /// The uarch state's node in the machine hash tree, which every uarch reset
 /// rewrites whole (solidity-step's `EmulatorCompat.resetState`), to the hash
@@ -46,7 +14,7 @@ pub use cartesi_machine::constants::ar::{UARCH_STATE_LOG2_SIZE, UARCH_STATE_STAR
 
 #[cfg(test)]
 mod tests {
-    use super::{CHECKPOINT_ADDRESS, UARCH_STATE_LOG2_SIZE, UARCH_STATE_START};
+    use super::{UARCH_STATE_LOG2_SIZE, UARCH_STATE_START};
     use alloy::primitives::B256;
     use cartesi_machine::{
         Machine,
@@ -57,7 +25,7 @@ mod tests {
             CM_REG_IFLAGS_Y,
         },
         constants::{
-            ar::TX_START,
+            ar::{SHADOW_REVERT_ROOT_HASH_START, TX_START},
             machine::{HASH_TREE_LOG2_ROOT_SIZE, HASH_TREE_LOG2_WORD_SIZE},
             rollup::{
                 LOG2_MAX_ADVANCE_STATES_PER_EPOCH, LOG2_MAX_MCYCLES_PER_ADVANCE_STATE,
@@ -103,8 +71,8 @@ mod tests {
         let step_value = solidity_constant(&source, "REVERT_ROOT_HASH_ADDRESS");
 
         assert_eq!(
-            CHECKPOINT_ADDRESS, step_value,
-            "Emulator CM_AR_SHADOW_REVERT_ROOT_HASH_START ({CHECKPOINT_ADDRESS:#x}) \
+            SHADOW_REVERT_ROOT_HASH_START, step_value,
+            "Emulator CM_AR_SHADOW_REVERT_ROOT_HASH_START ({SHADOW_REVERT_ROOT_HASH_START:#x}) \
              does not match step's EmulatorConstants.REVERT_ROOT_HASH_ADDRESS ({step_value:#x}). \
              The off-chain client and on-chain verifier will disagree on the revert slot."
         );
