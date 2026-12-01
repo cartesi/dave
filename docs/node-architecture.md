@@ -420,9 +420,9 @@ supported operation removes a directory a row names. Anything else is local
 damage (external mutation, a storage failure or a node bug): the node
 reports it and never heals it, and the remedy is to rebuild the data
 directory. Where the damage would be silent, a check stops the node: the
-runner's cursor and every boundary dispute positioning loads are verified
-against their rows' roots, and a mismatch panics, since computing on would
-start from a wrong state. Positioning cannot skip a torn boundary either: the
+runner's cursor and every boundary that dispute positioning loads are
+verified against their rows' roots, and a mismatch panics, since computing on
+would start from a wrong state. Positioning cannot skip a torn boundary either: the
 crossing would re-adopt the torn directory by its name, and a dispute ruler
 cannot replay from an earlier boundary instead, since it feeds only the window
 it was positioned at, whose stored boundary is its revert checkpoint. A
@@ -507,7 +507,8 @@ of a live epoch, or a second publisher thread appears.
 
 The runner loads the epoch's final boundary, its root verified against the
 row, and captures all three settlement leaves from that root. The node does
-not re-open them: DaveConsensus validates the proof at staging, and
+not check their Merkle openings itself: DaveConsensus validates the proof at
+staging, and
 `NodeProofs.t.sol` checks the node's proofs with the contract's library in
 CI. Capture does not judge the
 machine state: a terminal app's epoch is still recorded and defended. Only
