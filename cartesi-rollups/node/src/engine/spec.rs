@@ -898,7 +898,7 @@ fn record_toy_material(
     use crate::storage::{Epoch, Input, InputId};
     use alloy::primitives::Address;
 
-    let interior_height = structure.log2_window_span() - log2_stride;
+    let interior_height = structure.window_height(log2_stride);
     let count = script.len() as u64;
 
     let inputs: Vec<Input> = (0..count)
@@ -1049,7 +1049,7 @@ fn frontier_fold_serves_window_granularity_without_the_machine() -> Result<()> {
     let structure = S_MEDIUM;
     let (_, script) = scripts_for(&structure).remove(3); // mixed
     let log2_stride = structure.log2_uarch_span;
-    let interior_height = structure.log2_window_span() - log2_stride;
+    let interior_height = structure.window_height(log2_stride);
     let level = LevelCoords::new(
         0,
         U256::ZERO,
@@ -1130,7 +1130,7 @@ fn full_capacity_frontier_serves_without_padding() -> Result<()> {
     let structure = S_MEDIUM;
     let script = vec![accept(&[2, 1]), reject(&[1]), accept(&[3]), accept(&[1, 1])];
     let log2_stride = structure.log2_uarch_span;
-    let interior_height = structure.log2_window_span() - log2_stride;
+    let interior_height = structure.window_height(log2_stride);
     let level = LevelCoords::new(
         0,
         U256::ZERO,

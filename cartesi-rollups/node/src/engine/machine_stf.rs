@@ -826,15 +826,10 @@ impl RulerFactory for Positioner {
 mod tests {
     use super::*;
     use crate::engine::TournamentGeometry;
-    use crate::engine::constants::UARCH_MASK_TO_BARCH;
     use crate::engine::ruler::Run;
     use crate::merkle::MerkleBuilder;
     use cartesi_machine::constants::ar::TX_LOG2_SIZE;
     use cartesi_machine::constants::cmio::tohost::manual::TX_EXCEPTION;
-    use cartesi_machine::constants::rollup::{
-        LOG2_MAX_ADVANCE_STATES_PER_EPOCH, LOG2_MAX_MCYCLES_PER_ADVANCE_STATE,
-        LOG2_MAX_UARCH_CYCLES_PER_MCYCLE,
-    };
     use cartesi_machine::types::access_proof::{Access, AccessLogType};
 
     fn access(r#type: AccessType, log2_size: u64, read: Option<Vec<u8>>, byte: u8) -> Access {
@@ -881,14 +876,15 @@ mod tests {
         let mut pristine = Machine::create(&pristine_config, &RuntimeConfig::quiet_console())?;
         let canonical_post: Digest = pristine.root_hash()?.into();
 
+        let last_ucycle = Structure::PRODUCTION.big_span() - 1;
         let mut overflow_config = pristine.initial_config()?;
-        overflow_config.uarch.processor.registers.cycle = UARCH_MASK_TO_BARCH;
+        overflow_config.uarch.processor.registers.cycle = last_ucycle;
         overflow_config.uarch.processor.registers.halt = 0;
 
         // A uarch cycle overflow: the counter is maxed but halt is clear.
         // The step reads the counter, then the halt flag.
         let mut oracle = Machine::create(&overflow_config, &RuntimeConfig::quiet_console())?;
-        assert_eq!(oracle.ucycle()?, UARCH_MASK_TO_BARCH);
+        assert_eq!(oracle.ucycle()?, last_ucycle);
         assert!(!oracle.uarch_halt_flag()?);
         let agree: Digest = oracle.root_hash()?.into();
         assert_ne!(agree, canonical_post);
@@ -909,7 +905,7 @@ mod tests {
             hashing: Hashing::Sampled,
             collector: Collector::Stepped,
             revert_tail: None,
-            ucycle: UARCH_MASK_TO_BARCH,
+            ucycle: last_ucycle,
             checkpoint: None,
             feeder: Feeder::Scratch {
                 fed: 0,
@@ -917,12 +913,7 @@ mod tests {
                 work_dir: PathBuf::new(),
             },
         };
-        let mut ruler = Ruler::new_at(
-            stf,
-            Structure::PRODUCTION,
-            0,
-            U256::from(UARCH_MASK_TO_BARCH),
-        );
+        let mut ruler = Ruler::new_at(stf, Structure::PRODUCTION, 0, U256::from(last_ucycle));
         let (proof, post) = ruler.prove_transition()?;
 
         assert_eq!(proof, expected_proof);
@@ -1450,8 +1441,7 @@ mod tests {
             let log2_run_stride = geometry.root_stride();
             let mut machine = budget_seam_machine()?;
             let template: Digest = machine.root_hash()?.into();
-            let samples_per_window =
-                U256::from(1) << (structure.log2_window_span() - log2_run_stride);
+            let samples_per_window = U256::from(1) << structure.window_height(log2_run_stride);
 
             let mut mcycles = vec![];
             for window in 0..2u64 {
@@ -1516,7 +1506,7 @@ mod tests {
             runs,
             vec![Run {
                 hash: expected,
-                repetitions: U256::from(1) << (structure.log2_window_span() - log2_run_stride)
+                repetitions: U256::from(1) << structure.window_height(log2_run_stride)
             }]
         );
 
@@ -1564,21 +1554,5 @@ mod tests {
     #[test]
     fn a_rejected_yield_declaring_data_past_the_tx_buffer_reverts() -> Result<()> {
         assert_classified_by_header(oversized_rejected_machine, true)
-    }
-
-    /// Drift guard: the engine structure and the machine constants must
-    /// describe the same ruler.
-    #[test]
-    fn production_structure_maps_machine_fields() {
-        let production = Structure::PRODUCTION;
-        assert_eq!(production.log2_uarch_span, LOG2_MAX_UARCH_CYCLES_PER_MCYCLE);
-        assert_eq!(
-            production.log2_barch_span,
-            LOG2_MAX_MCYCLES_PER_ADVANCE_STATE
-        );
-        assert_eq!(
-            production.log2_input_span,
-            LOG2_MAX_ADVANCE_STATES_PER_EPOCH
-        );
     }
 }

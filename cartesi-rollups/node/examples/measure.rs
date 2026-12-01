@@ -18,7 +18,7 @@ use alloy::sol_types::SolCall;
 use cartesi_machine::constants::rollup::LOG2_MAX_UARCH_CYCLES_PER_MCYCLE;
 use cartesi_sling_node::engine::{
     DisputeSource, EngineConfig, Hashing, Level, MachineStf, Positioner, Quartet, Stf, Structure,
-    TournamentGeometry, constants::LOG2_EPOCH_RULER_SPAN, fold_runs,
+    TournamentGeometry, fold_runs,
 };
 use cartesi_sling_node::machine_runner::DEFAULT_SNAPSHOT_GAP_INPUTS;
 use cartesi_sling_node::merkle::Digest;
@@ -771,6 +771,8 @@ fn fmt_duration(d: Duration) -> String {
 // region, steady-state input-fed sampling instead of boot,
 // conservative floor rounding instead of floor+1.
 //
+
+const LOG2_EPOCH_RULER_SPAN: u64 = Structure::PRODUCTION.log2_ruler_span();
 
 const BENCH_LOG2STEP: [u64; 3] = [44, 27, 0];
 const BENCH_HEIGHT: [u64; 3] = [

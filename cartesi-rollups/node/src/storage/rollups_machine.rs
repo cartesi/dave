@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::engine::constants::LOG2_INPUT_WINDOW_SPAN;
+use crate::engine::Structure;
 use crate::storage::{LeafProof, MACHINE_MEMORY_PROOF_SIBLING_COUNT, MachineValidityProof, Proof};
 use cartesi_machine::{
     cartesi_machine_sys::{
@@ -95,7 +95,7 @@ fn capture_machine_memory_proof(
 /// Level-0 leaves in one input window at the run stride (the pinned
 /// geometry's root stride); also the height of a window's subtree.
 pub fn window_height(log2_run_stride: u64) -> u64 {
-    LOG2_INPUT_WINDOW_SPAN - log2_run_stride
+    Structure::PRODUCTION.window_height(log2_run_stride)
 }
 
 /// The canonical quartet coordinate of a window's final level-0

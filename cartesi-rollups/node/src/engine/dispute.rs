@@ -118,7 +118,7 @@ pub fn level0_tree(
     structure: &Structure,
     log2_run_stride: u64,
 ) -> Result<Arc<MerkleTree>> {
-    let window_height = structure.log2_window_span() - log2_run_stride;
+    let window_height = structure.window_height(log2_run_stride);
     let recorded = window_roots.len() as u64;
     let mut runs: Vec<(Digest, u64)> = window_roots.into_iter().map(|root| (root, 1)).collect();
     let max_windows = structure.max_inputs();
@@ -252,7 +252,7 @@ impl<F: RulerFactory> DisputeSource<F> {
         // scratch feeder. A nonzero prefix must match the closed epoch's
         // input count exactly; anything else is corruption. The padding
         // value is the final boundary hash.
-        let interior_height = structure.log2_window_span() - log2_run_stride;
+        let interior_height = structure.window_height(log2_run_stride);
         let inputs = storage.input_count(epoch)?;
         let rows = storage.window_root_count(epoch, log2_run_stride, interior_height, inputs)?;
         // Invariant violations panic: the callers' tick loops retry
@@ -371,10 +371,10 @@ impl<F: RulerFactory> DisputeSource<F> {
             && quartet.height >= self.interior_height()
     }
 
-    /// Leaves of one window's level-0 subtree: log2_window_span less
-    /// the run stride (height 24 over stride 44, 30 over stride 38).
+    /// Leaves of one window's level-0 subtree (height 24 over stride 44,
+    /// 30 over stride 38).
     fn interior_height(&self) -> u64 {
-        self.structure.log2_window_span() - self.log2_run_stride
+        self.structure.window_height(self.log2_run_stride)
     }
 
     /// The [`level0_tree`] over the recorded prefix's rows (one strict
