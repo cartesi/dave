@@ -204,8 +204,8 @@ G, even with a retention setting, record R and price its draw on C.
 ## When a relay misbehaves
 
 Behind a relay, the epoch manager's ERROR that a call has been planned for
-some minutes without landing, naming a last verdict rather than a revert at
-latest, means the relay holds, drops or refuses the sends. Its WARN that a
+some minutes without landing, naming a last verdict rather than a failed
+estimate, means the relay holds, drops or refuses the sends. Its WARN that a
 transaction got no answer from the submit endpoint means the relay is
 unreachable, and its ERROR "failed to submit" carries the relay's rejection.
 The page names the newest send at the stuck nonce, a call that still
@@ -227,7 +227,8 @@ the endpoint's answer to that newest send (`SendVerdict` in
   full pool or a minimum tip, another condition than `Outbid`.
 
 The seventh verdict, `Reverts`, is never the page's: such a call was not
-sent, and the ERROR reads "it reverts at latest" in the verdict's place.
+sent, and the ERROR reads "its estimate at latest fails" in the verdict's
+place.
 
 A hold looks like the latest nonce staying at the named one while the named
 hash is UNKNOWN, or PENDING without a simError, on the relay's status page

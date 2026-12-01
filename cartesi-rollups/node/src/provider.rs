@@ -354,17 +354,11 @@ fn ensure_chain(served: u64, chain: NamedChain) -> Result<()> {
 /// pins one, the gas limit.
 pub type LaneRequest = (String, TransactionRequest);
 
-/// Gas limit when estimation fails for a reason other than a revert. It
-/// covers every action's measured cost (the largest, a maximum-input leaf
-/// proof, is about 5.1M) and stays below the EIP-7825 transaction cap.
-const FALLBACK_GAS_LIMIT: u64 = 15_000_000;
-
 /// EIP-7825's per-transaction gas cap. An Osaka pool admits nothing above
 /// it; under EIP-8037 (Glamsterdam) gas above it is valid but only funds a
 /// state-gas reservoir, which `gasleft()`, and so the refund meter, cannot
 /// see.
 const TX_GAS_CAP: u64 = 1 << 24;
-const _: () = assert!(FALLBACK_GAS_LIMIT <= TX_GAS_CAP);
 
 /// The least headroom over an estimate. It covers the pairing branch, the
 /// largest state move between an estimate and inclusion: a join or one of
@@ -447,8 +441,8 @@ impl TransactionLane {
 
     /// Sign and submit an ordered wave of calls at consecutive nonces
     /// from the mined count at latest. Position is priority: nonce order
-    /// means the head includes first or nothing does. A call that reverts
-    /// at latest is not sent and takes no nonce. Pool verdicts are per
+    /// means the head includes first or nothing does. A call whose
+    /// estimate at latest fails is not sent and takes no nonce. Pool verdicts are per
     /// transaction and never abort the tail; the outer error covers only
     /// failing to observe the chain or to sign.
     pub async fn submit_wave(&mut self, wave: Vec<LaneRequest>) -> Result<Vec<SendReport>> {
@@ -550,24 +544,20 @@ impl TransactionLane {
         }
     }
 
-    /// The padded estimate at latest ([`gas_limit_for`]), or the revert
-    /// reason when the call reverts there (it is not sent). Any other
-    /// estimation failure falls back to the flat limit: a flaky endpoint
-    /// must not hold back a dispute action, and a real problem such as an
-    /// underfunded signer still fails loudly at submission.
+    /// The padded estimate at latest ([`gas_limit_for`]), or why the
+    /// estimate failed, for whatever reason (the call is not sent). A
+    /// transient failure costs one polling interval, as a failed planning
+    /// read does; a sized guess would not rescue the call, since the pool
+    /// reserves the whole limit at the max fee against the balance.
     async fn gas_limit(&self, label: &str, request: &TransactionRequest) -> Result<u64, String> {
         let mut probe = request.clone();
         probe.set_from(self.signer_address);
         match self.read_provider.estimate_gas(probe).latest().await {
             Ok(estimate) => Ok(gas_limit_for(estimate)),
-            Err(error) if is_revert(&error) => {
-                let reason = describe_revert(&error);
-                warn!("{label} is not sent: it reverts at latest: {reason}");
-                Err(reason)
-            }
             Err(error) => {
-                warn!("{label} gas estimation failed, using {FALLBACK_GAS_LIMIT}: {error}");
-                Ok(FALLBACK_GAS_LIMIT)
+                let reason = describe_revert(&error);
+                warn!("{label} is not sent: its estimate at latest fails: {reason}");
+                Err(reason)
             }
         }
     }
@@ -663,7 +653,7 @@ pub struct SendReport {
     pub nonce: u64,
     pub tx_hash: B256,
     pub verdict: SendVerdict,
-    /// Why a call that reverts at latest was not sent.
+    /// Why a call whose estimate at latest fails was not sent.
     pub revert: Option<String>,
 }
 
@@ -683,8 +673,8 @@ pub enum SendVerdict {
     /// relay holds.
     Outbid,
     Stale,
-    /// Not sent: the call reverts at latest. The report has a zero hash,
-    /// and its nonce went to the next request.
+    /// Not sent: its estimate at latest fails, by a revert or otherwise.
+    /// The report has a zero hash, and its nonce went to the next request.
     Reverts,
     /// No JSON-RPC verdict: a timeout, a refused connection, an HTTP error
     /// without a JSON-RPC body, or a rate limit that outlasted the resends.
@@ -786,17 +776,6 @@ fn replacement_fees(quote: Eip1559Estimation) -> Eip1559Estimation {
     }
 }
 
-// The pool and revert wordings below are checked against geth and anvil,
-// and erigon's replacement rejection against its pool's discard reasons;
-// the rest are a lead. An unmatched replacement rejection logs an error and
-// skips the max-tip retry; an unmatched revert falls back to the flat gas
-// limit and pays the revert on chain. Neither stalls the lane.
-fn is_revert(error: &TransportError) -> bool {
-    error
-        .as_error_resp()
-        .is_some_and(|payload| payload.message.to_ascii_lowercase().contains("revert"))
-}
-
 /// A revert as the operator reads it: the custom error named by its
 /// signature in the contracts the node calls, with its raw data for the
 /// arguments, or the RPC error as is. Only bindings text and hex reach the
@@ -818,6 +797,10 @@ fn describe_revert(error: &TransportError) -> String {
     named.unwrap_or_else(|| error.to_string())
 }
 
+// The pool wordings below are checked against geth and anvil, and erigon's
+// replacement rejection against its pool's discard reasons; the rest are a
+// lead. An unmatched replacement rejection logs an error and skips the
+// max-tip retry.
 fn classify_submission_error(error: &TransportError) -> SubmissionErrorKind {
     // A transport error carries no answer; any other error without a payload
     // is an answer that is not a hash (a malformed or null result), from an

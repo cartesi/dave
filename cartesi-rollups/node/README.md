@@ -206,8 +206,8 @@ more than its estimate on Sepolia under Glamsterdam's state-gas pricing,
 110,161 before), and stops at the EIP-7825 cap of 16,777,216 when the
 estimate fits under it; the largest action, a maximum-input leaf proof,
 estimates about 5.1M (about 6.04M under Glamsterdam's calldata floor). A
-call that already reverts there is not sent. When
-estimation fails for another reason the node falls back to 15M. A transaction
+call whose estimate there fails, by a revert or otherwise, is not sent, and
+the next tick plans it again. A transaction
 the pool turns down on price is sent once more with its priority fee raised
 to its max fee, which displaces a pending transaction the base fee has
 outrun.
@@ -236,8 +236,9 @@ result. That holds while recoveries keep up: each leaf tournament that ends
 while the scan is failing, which the node logs on every tick, or while an
 earlier recovery is still unmined, leaves another leaf bond locked and another
 recovery for the batch. Under Glamsterdam the leaf proof's limit is about 9.06M
-and the floor about 3.34 ETH. A slot whose estimate fails other than by a
-revert reserves 15M, 3 ETH at that fee. Above the work-price cap an action's
+and the floor about 3.34 ETH. A join whose bond alone exceeds the balance
+fails its estimate and is not sent: it logs a warning each tick and an error
+once it has been planned for 5 minutes. Above the work-price cap an action's
 refund falls short of its cost, and a replaced transaction pays its whole max
 fee, so a long dispute during a fee spike draws the balance down: the per-tick
 error is the signal to top up. A sentry's claim follows the dispute's call in
@@ -407,7 +408,7 @@ Options:
   the densest 10,000 blocks since the deployment, which a catch-up holds at
   once: an out-of-memory kill there repeats on every restart.
 - Behind a relay, an error that a call has been planned for some minutes
-  without landing, naming a last verdict rather than a revert at latest,
+  without landing, naming a last verdict rather than a failed estimate,
   means the relay holds, drops or refuses its sends; the nonce it names is
   the stuck one (a nonce that advances each tick instead means the call mines
   without effect; [submit-relay.md](../../docs/runbooks/submit-relay.md) says
