@@ -617,14 +617,6 @@ impl EpochManager {
         Ok(Some(("acceptStagedTournamentResult".to_string(), request)))
     }
 
-    /// The current Hero's repeated observations (Hero::tick).
-    #[cfg(test)]
-    pub(crate) fn reobservations(&self) -> usize {
-        self.epoch_hero
-            .as_ref()
-            .map_or(0, |hero| hero.reobservations())
-    }
-
     async fn react_dispute(
         &mut self,
         chain: &Chain,

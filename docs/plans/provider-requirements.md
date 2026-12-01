@@ -105,10 +105,9 @@ probes are off).
   queries, one per 100 tournaments of a level, and `L` plus the recovery
   tree's generations more when the finalized head advanced; `N + R` calls,
   plus the claim's one or two, plus 2 when the node's path ends in a clocked
-  or sealed leaf match, and 2 when the finalized head advanced. A tick that
-  did machine work observes again (2 block fetches, `L` log queries, and the
-  standing and match calls), and a join, a recovery with candidates, a root
-  result and each sent transaction add reads of their own.
+  or sealed leaf match, and 2 when the finalized head advanced. A join, a
+  recovery with candidates, a root result and each sent transaction add
+  reads of their own.
 
 A fleet of three idle nodes, watched for a few days, showed block, call and
 log requests in close to the idle proportions, with somewhat more calls and

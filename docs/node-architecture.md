@@ -838,17 +838,21 @@ single-path Hero, not on a test: it has one engaged match per level, and a
 cold build starts only after the seal that created its level mined, so none
 of its own actions is pending; settlement is planned only once the root has a
 winner; and a sentry claim and
-refunds have no deadline (`tryRecoveringBond` has no time arm). A tick whose
-assembly ran machine work observes the chain again before planning, once,
-and that assembly reuses the build: the action, its head, the join's Solid
-and any cleanup come from a view newer than the build, so a child that
-finalized meanwhile is joined at once. A stop request cuts the work short
-(Process layout). Two cases do put a build on the Hero's clock: a fresh data
-directory while a dispute is engaged rebuilds every engaged level's
-commitment, so upgrade or rebuild between disputes; and a reorg that drops a
-seal mid-build leaves the node silent until the build ends. The tick's refund
-scan keeps the finalized head sampled before the build, so on a pruned
-provider it may fail once after a long build and retry on the next tick.
+refunds have no deadline (`tryRecoveringBond` has no time arm). A tick plans
+from the view it took before its build and does not observe again: the lane
+estimates the action at latest, and every verb's guard (phase, clock expiry,
+opening, closure, an initialized clock) makes a stale call revert there or
+leaves it the correct move, while a join waits for Solid. So a child that
+finalized during the build is joined on the next tick, one polling interval
+later, taken from T's slack over the build rather than from G. A stop request
+cuts the work short (Process layout). Two cases do put a build on the Hero's
+clock: a fresh data directory while a dispute is engaged rebuilds every
+engaged level's commitment, so upgrade or rebuild between disputes; and a
+reorg that drops a seal mid-build leaves the node silent until the build ends
+and one polling interval after. Reads pinned to the heads sampled before the
+build (the refund scan's finalized head, the join's bond, the sentry claim's
+views) may fail once on a pruned provider after a long build and retry on the
+next tick.
 
 The lane is stateless. For every submission it reads the account's mined nonce
 at Latest, obtains a fresh EIP-1559 fee estimate, and signs the batch at
