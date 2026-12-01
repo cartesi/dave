@@ -361,9 +361,8 @@ async fn request_prepared(
     head: ChainHead,
 ) -> Result<LaneRequest> {
     let provider = chain.provider();
-    // These concise action markers are also synchronization points for the
-    // crash-recovery e2e scenarios. Emit them as the request enters the
-    // wave, immediately before the tick submits it.
+    // Name each verb and its match as the request enters the wave,
+    // immediately before the tick submits it.
     Ok(match action {
         PreparedArenaAction::Join {
             tournament,

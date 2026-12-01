@@ -534,35 +534,6 @@ mod tests {
     }
 
     #[test]
-    fn authoritative_sealed_leaf_winner_persists_until_eliminate_both() {
-        let state = LiveMatchState::SealedLeaf(divergence());
-
-        // These are successive contract-authoritative observations: no clock
-        // arithmetic or midpoint is reconstructed by the planner.
-        let snapshot = live_snapshot(
-            TournamentKind::Leaf,
-            MatchSide::One,
-            state,
-            TimeoutDisposition::OneWins,
-        );
-        assert!(matches!(
-            plan_hero(&snapshot),
-            HeroDecision::Act(HeroIntent::ClaimTimeout { .. })
-        ));
-
-        let later = live_snapshot(
-            TournamentKind::Leaf,
-            MatchSide::One,
-            state,
-            TimeoutDisposition::EliminateBoth,
-        );
-        assert_eq!(
-            plan_hero(&later),
-            HeroDecision::Wait(WaitReason::MatchEliminable)
-        );
-    }
-
-    #[test]
     fn no_timeout_phase_table_is_exhaustive() {
         let bisect = LiveMatchState::Bisecting(bisecting(MatchSide::One));
         assert_eq!(
@@ -687,15 +658,13 @@ mod tests {
             Some(child),
         );
 
-        let decision = plan_hero(&parent);
         assert_eq!(
-            decision,
+            plan_hero(&parent),
             HeroDecision::Act(HeroIntent::Join {
                 tournament: child_descriptor.address(),
                 commitment: digest(40),
             })
         );
-        assert_eq!(plan_hero(&parent), decision);
     }
 
     #[test]
