@@ -504,7 +504,7 @@ Options:
   chain is a sign that the node is up, which a node whose join is not the
   one on chain gives no other way. An error that `submitSentryClaim` has
   been planned for some minutes without landing means the vote is missing,
-  and the epoch then settles only after the claim staging period.
+  and this node's own acceptance of the epoch waits behind it.
 - Every epoch settles no sooner than its root tournament's allowance, plus
   the application's claim staging period unless every sentry agrees. With the
   canonical table that allowance is about one week and 140 minutes on
