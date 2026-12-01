@@ -658,16 +658,16 @@ fn report_loss(epoch: &Epoch, settlement: &Settlement, loss: Loss) {
 }
 
 /// What an overdue call costs while it does not land. Only the Hero's
-/// calls can have a dispute clock running. A claim costs the vote, without
-/// which acceptance waits out the claim staging period; staging and
+/// calls can have a dispute clock running. A claim costs the vote, and the
+/// node's own acceptance is planned only once it lands; staging and
 /// acceptance come after the root's result and hold only settlement; a
 /// refund holds the epoch's completion, and with it the node's part in the
 /// next epoch's dispute, which acceptance starts.
 fn unlanded_cost(label: &str) -> &'static str {
     match label {
         CLAIM => {
-            "this sentry's vote is missing on chain, so the epoch settles only after its \
-             claim staging period"
+            "this sentry's vote is missing on chain, and this node's own acceptance of the \
+             epoch waits behind it"
         }
         "stageTournamentResult" | "acceptStagedTournamentResult" => {
             "the dispute has its result and runs no clock of this node's; the epoch's \
@@ -1209,7 +1209,7 @@ mod tests {
     }
     #[test]
     fn an_unlanded_call_names_its_own_cost() {
-        assert!(unlanded_cost(CLAIM).contains("claim staging period"));
+        assert!(unlanded_cost(CLAIM).contains("own acceptance"));
         assert!(!unlanded_cost(CLAIM).contains("dispute clock"));
         for label in ["stageTournamentResult", "acceptStagedTournamentResult"] {
             assert!(unlanded_cost(label).contains("runs no clock"));

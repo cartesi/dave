@@ -64,7 +64,7 @@ struct Args {
     hardware_slack: f64,
 
     /// Time a cold leaf join and a deep proof against the emulator doing
-    /// the same work in process: the runbook recipe for the node's
+    /// the same work in process: the recipe for the node's
     /// no-overhead claim (node-architecture.md, performance stance).
     #[arg(long)]
     node_vs_emulator: bool,
@@ -1179,7 +1179,7 @@ fn constants_report(
     Ok(())
 }
 
-/// The runbook recipe behind the node's claim that it adds no overhead
+/// The recipe behind the node's claim that it adds no overhead
 /// over the emulator (node-architecture.md, performance stance): two
 /// dispute actions at the heaviest placement the snapshot gap allows, each
 /// timed against the emulator doing the same work in process.

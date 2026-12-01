@@ -78,8 +78,8 @@ the seed epoch's start boundary, the completion cursor at that epoch and the
 pins. Before it the seed opens its clone of the image for writing, to rebuild
 the hash tree, and the clone keeps the image's file modes: an image whose
 files are not owner-writable fails there (exit 1), with nothing published or
-pinned. So a deployment or flag these checks reject cannot create or alter local
-state. The runner samples each window at the pinned root stride. Other
+pinned. So a deployment or flag these checks reject cannot alter local state;
+the seed's failure leaves only the directory and an empty database. The runner samples each window at the pinned root stride. Other
 operator mistakes (an unknown chain id, an unreadable or invalid key, an
 endpoint on another chain, an address that is not a Dave application) are
 errors that name their flag too, and add no key material; no error quotes an
@@ -108,9 +108,10 @@ policy below). `main` then ends the process with `_exit` while the workers
 run, as SIGKILL would: the node must survive SIGKILL anyway (out-of-memory
 kills, stop timeouts), so a second, graceful stop path would only be one
 more to trust. A stop loses only work in flight: the runner's batch, which
-the restarted node replays, and an action its tick prepared, which it
-prepares again from the cached commitments after its Hero refolds the live
-tournaments' logs.
+the restarted node replays; an action its tick prepared, which it prepares
+again from the cached commitments after its Hero refolds the live
+tournaments' logs; and a commitment build in progress, of which only a tall
+build's finished spans are kept.
 
 A restart cannot change what the node does. Every chain-visible action and
 every durable write is a function of finalized chain state, latest-head views

@@ -447,8 +447,9 @@ against settlement.
   `three_sybils_lose_and_the_node_recovers_its_bond_first`).
 - The fail-closed observation rule stays: if timeout status and its phase
   projection disagree despite being pinned to the same head, reject the whole
-  observation and drop Solid; never normalize the two reads into apparent
-  coherence. The next tick observes afresh.
+  observation; never normalize the two reads into apparent coherence. The
+  tick fails and keeps Solid, and the next one reads both again; only a read
+  that contradicts the folded events drops Solid.
 - The e2e scenarios run the node at snapshot gap 2 by default (since
   2026-07-13; it ran gap 1 before). At gap 1 three node paths were
   dark in every scenario: the non-boundary GC's modulo never fired,

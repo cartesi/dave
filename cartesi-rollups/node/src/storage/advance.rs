@@ -158,9 +158,9 @@ fn epoch_is_sealed_in(tx: &Transaction, epoch: u64) -> Result<bool> {
 
 /// The roll's guard, run inside the settlement transaction: the durable
 /// cursor sits at the end of a sealed epoch, and the seal covers exactly
-/// the epoch's stored inputs. The reader refuses a seal that disagrees
-/// with the split it stored; the roll does not settle on that arithmetic
-/// alone. Returns the cursor row.
+/// the epoch's stored inputs. The reader trusts a seal over an epoch it
+/// split eagerly (the consensus seals at the same cap), so this guard is
+/// the check. Returns the cursor row.
 fn roll_ready_in(tx: &Transaction) -> Result<(u64, u64, Hash)> {
     let (epoch, boundary_input, hash) = super::snapshots::latest_boundary_in(tx)?;
     let Some(upper) = sealed_bound_in(tx, epoch)? else {
