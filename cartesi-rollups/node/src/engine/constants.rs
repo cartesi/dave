@@ -18,10 +18,6 @@ pub const fn max_uint(k: u64) -> u64 {
 
 pub const UARCH_MASK_TO_BARCH: u64 = max_uint(LOG2_MAX_UARCH_CYCLES_PER_MCYCLE);
 
-pub const BARCH_MASK_TO_INPUT: u64 = max_uint(LOG2_MAX_MCYCLES_PER_ADVANCE_STATE);
-
-pub const INPUT_MASK_TO_EPOCH: u64 = max_uint(LOG2_MAX_ADVANCE_STATES_PER_EPOCH);
-
 /// Meta-cycles in one input window: log2.
 pub const LOG2_INPUT_WINDOW_SPAN: u64 =
     LOG2_MAX_MCYCLES_PER_ADVANCE_STATE + LOG2_MAX_UARCH_CYCLES_PER_MCYCLE;

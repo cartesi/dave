@@ -591,9 +591,8 @@ impl Stf for MachineStf {
 }
 
 // The chain witness encoding, byte-compatible with what the on-chain
-// state transition decodes (and with the prototype proof path it
-// replaces; the differential test in tests/engine_machine.rs pins the
-// bytes).
+// state transition decodes: NodeWitnessesTest replays the vectors
+// node_witness_vectors_hold (tests/engine_machine.rs) pins through it.
 impl MachineStf {
     fn encode_access_log(log: &AccessLog) -> Vec<u8> {
         let mut encoded: Vec<Vec<u8>> = Vec::new();

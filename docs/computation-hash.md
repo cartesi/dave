@@ -48,8 +48,7 @@ coordinate system:
 `Structure::decompose` (`engine/structure.rs`) is the one decoder and authority
 for the field layout: input index =
 `meta >> 68`, big cycle = `(meta >> 20) & (2^48 - 1)`, ucycle =
-`meta & (2^20 - 1)`. (The prototype's shift/mask decoder survives as a
-differential oracle in `cartesi-rollups/node/tests/common/`.)
+`meta & (2^20 - 1)`.
 
 Primitive widths are referenced directly through
 `cartesi_machine::constants::rollup`, Lua's `cartesi.ROLLUP_LOG2_MAX_*`, or
@@ -293,9 +292,8 @@ the cold path; docs/dimensioning.md says which case (worst or
 average) each dimension takes and why.
 
 Two generation regimes exist off-chain (the sling ruler,
-`cartesi-rollups/node/src/engine/ruler.rs`; the prototype builder in
-`cartesi-rollups/node/tests/common/prototype.rs` implements the same split
-and survives as a differential test oracle):
+`cartesi-rollups/node/src/engine/ruler.rs`; the Lua client implements the
+same split):
 
 - Coarse sampling (`log2_stride >= 20`): run the big machine
   `stride / 2^20` big cycles at a time, one leaf per stop; when it reaches an
@@ -373,8 +371,10 @@ The same leaf sequence is computed independently by:
 Roles: Solidity (`CartesiStateTransition` over `machine/step`) is the
 authority for one transition. The release corpus is immutable conformance
 evidence; the release CLI replays it through the emulator's collectors, so it
-is not independent of the node's bulk path. The node's stepped path, the Lua
-client and the test-only prototype builder are the independent lineages.
+is not independent of the node's bulk path. The node's stepped path and the
+Lua client, which the end-to-end tests exercise, are the independent lineages;
+the toy spec (`engine/spec.rs`) checks the node's geometry against a literal
+oracle.
 The node's Merkle container is a port of the Lua client's builder, so the
 emulator's frontier, through the release corpus, is the independent check on
 how repeated runs fold into roots; that is one reason the node keeps its
