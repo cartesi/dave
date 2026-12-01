@@ -97,9 +97,9 @@ function Dave:new(machine_path, app_address, sender, sleep_duration, snapshot_ga
     return n
 end
 
--- Restart support: kill sends a raw signal (SIGKILL by default - WAL
--- recovery and half-written state are the subject, so no graceful
--- shutdown), respawn relaunches the node over the surviving _state/.
+-- Restart support: kill sends a raw signal (SIGKILL by default: WAL
+-- recovery and half-written state are the subject), respawn relaunches
+-- the node over the surviving _state/.
 
 function Dave:kill(signal)
     signal = signal or 9

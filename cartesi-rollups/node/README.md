@@ -163,16 +163,11 @@ refuses a directory another process holds, or one on a filesystem without
 file locks. The lock does not cover the signer: nodes on different
 directories must still not share a key.
 
-Stop the node with SIGTERM or SIGINT. Ingestion stops at once and machine
-execution before its next input or epoch roll, dropping an unfinished batch
-that a restart replays. A dispute tick in flight finishes, so a prepared
-action still goes out, while the dispute's machine work stops early and
-resumes after the restart. Give the stop timeout room for one input's
-execution and one tick's RPC calls; under three levels a dispute's leaf and
-middle commitment builds also run to completion. A second stop signal exits at
-once, as safely as SIGKILL. A restart refetches the live tournaments' logs.
-Upgrade or rebuild the data directory between disputes: a fresh directory
-rebuilds every engaged level's commitment on the dispute clock.
+Stop the node with SIGTERM or SIGINT: it exits at once (status 0), as after
+a crash, and a restart resumes where the store left off and refetches the
+live tournaments' logs. Upgrade or rebuild the data directory between
+disputes: a fresh directory rebuilds every engaged level's commitment on the
+dispute clock.
 
 Put `--data-dir` on XFS with reflinks (`reflink=1`, the mkfs.xfs default
 since xfsprogs 5.1; check with `xfs_info <mountpoint> | grep reflink=1`), on
@@ -367,10 +362,13 @@ Options:
   it has lasted 5 minutes, the response window past which a late response
   draws on the dispute's censorship budget, so a transient blip never pages
   and a page means the node is losing clock.
-- Run the node under a supervisor that never stops restarting it and waits
-  well under 5 minutes between restarts. Startup exits 1 when an endpoint does
-  not answer, so a node that starts before its RPC (after a reboot) fails
-  fast, and a supervisor that gives up leaves it down while clocks run. With
+- Run the node under a supervisor with this policy: restart on exit 1 and
+  101 with backoff, well under 5 minutes between restarts, and never give
+  up; do not restart on 2, 30 or 40; page on 101, 30 and 40, on restart
+  loops and on every ERROR line. Exit 0 is a requested stop. Startup exits 1
+  when an endpoint does not answer, so a node that starts before its RPC
+  (after a reboot) fails fast, and a supervisor that gives up leaves it down
+  while clocks run. With
   systemd, the start limit belongs in `[Unit]` and the restart policy in
   `[Service]`; the default start limit stops the unit for good after five
   failed starts in 10 seconds:
@@ -461,12 +459,13 @@ Options:
   Set `OMP_WAIT_POLICY=passive` there as well: on Linux the machine's idle
   hash-tree threads spin unless it is in the environment when the process
   starts. The machine's own CLI defaults it; the node's process does not.
-- Alert on every ERROR line, including an input that makes the application
-  terminal (paged after its batch commits; ask the guardian to foreclose), on
-  restart loops, on free space on the data directory's filesystem (the node
-  refuses a batch below 1 GiB, except the newest sealed epoch's, leaving that
-  space to it and its dispute), and on the signer's balance against the
-  funding floor above, which the node checks only when a batch is due.
+- Besides the supervisor policy's pages, alert on free space on the data
+  directory's filesystem (the node refuses a batch below 1 GiB, except the
+  newest sealed epoch's, leaving that space to it and its dispute) and on the
+  signer's balance against the funding floor above, which the node checks
+  only when a batch is due. The ERROR lines include an input that makes the
+  application terminal (paged after its batch commits; ask the guardian to
+  foreclose).
 - Keep `--data-dir` on XFS with `reflink=1` in production (above). An epoch
   keeps one snapshot per `--snapshot-gap-inputs` inputs until it completes (a
   batch with no accepted input shares its predecessor's), and about two
