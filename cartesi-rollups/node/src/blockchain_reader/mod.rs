@@ -317,7 +317,7 @@ impl BlockchainReader {
         self
     }
 
-    pub async fn execution_loop(mut self, chain: Chain) -> Result<()> {
+    pub async fn execution_loop(mut self, chain: Chain) -> Result<std::convert::Infallible> {
         let mut failing = Persistence::default();
         // Anvil mines only with a transaction, so there an old latest block
         // says nothing about the endpoint.

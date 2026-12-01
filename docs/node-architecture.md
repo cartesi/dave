@@ -105,9 +105,9 @@ local commitment and skips the table check.
 
 Every stop is a crash. run() races the stop signals (SIGINT, SIGTERM)
 against the three worker handles: a signal exits at once with status 0,
-draining nothing, and any worker exit is a failure, even on Ok, since no
-worker returns on its own (a panic arrives as a JoinError; the failure
-policy below). `main` then ends the process with `_exit` while the workers
+draining nothing, and any worker exit is a failure, since a worker's loop
+is typed to leave only by an error (a panic arrives as a JoinError; the
+failure policy below). `main` then ends the process with `_exit` while the workers
 run, as SIGKILL would: the node must survive SIGKILL anyway (out-of-memory
 kills, stop timeouts), so a second, graceful stop path would only be one
 more to trust. A stop loses only work in flight: the runner's batch, which
