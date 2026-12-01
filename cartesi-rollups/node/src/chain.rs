@@ -106,8 +106,7 @@ impl Chain {
         Ok(now.saturating_sub(Duration::from_secs(block.header.timestamp)))
     }
 
-    /// Sample Finalized once, including its hash so logs at the durable
-    /// boundary can be checked before persistence.
+    /// Sample Finalized once, with its hash for reads pinned to it.
     pub async fn finalized_head(&self) -> Result<ChainHead> {
         self.tagged_head(Finalized, "finalized").await
     }
@@ -130,7 +129,7 @@ impl Chain {
     }
 
     /// Every log emitted by any of `addresses` in `[from, to]`, in the
-    /// provider's order: the caller validates and orders them. One query per
+    /// provider's order: the caller orders them. One query per
     /// `MAX_FILTER_ADDRESSES` addresses, as in `decoded_logs_from_any`.
     pub async fn raw_logs_from_any(
         &self,
