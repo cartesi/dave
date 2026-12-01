@@ -153,6 +153,17 @@ The last term appears because a win earns one `G`: an earlier pair can reach
 its leaf and end with a proof inside one `G`, so its survivor re-pairs with a
 full clock later than a timeout path would allow.
 
+The pair count `ceil(N / 2)` is a fit to this box, not a law. It equals
+`ceil(log2(N))` for every `N` from 2 to 6, and it cannot continue: the
+halving statement above caps the windows after closure at `ceil(log2(N))`.
+A port of the model run past the box finds the logarithm. At `A = 2`,
+`G = 0`, `H = 2` the maxima for `N = 7..10` are 7, 8, 9, 9, where the pair
+count would give 9, 9, 11, 11: the same formula with `ceil(log2(N))` in
+place of the pair count, plus a few blocks where a one-block clock, left by
+a late join (`N = 8`) or by a charged response (`N = 15` and `16`), staggers
+a re-pairing. The port is scratch work, not kept in the repository; widening
+the fixture's packing is what would pin this.
+
 Height one has a distinct leaf-race table. The model deliberately lets either
 side be provable independently at each leaf, forgetting cross-match correctness
 correlation, and it does not impose an honest-validator strategy. Its values are
