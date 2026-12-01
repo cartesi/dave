@@ -100,34 +100,17 @@ snapshot: a mismatch means the chain settled a state this node did not
 compute, and the node stops (exit 30). Cleanup of other branches takes no
 local commitment and skips the table check.
 
-Shutdown is a `ShutdownSignal` (`src/sync.rs`): async workers race it
-in a biased select against their tick sleep; the blocking worker
-sleeps through its condvar half. Worker errors do NOT travel through
-the signal - they return through JoinHandles. run() races a stop
-signal (SIGINT or SIGTERM) against every handle, turns the first exit
-into a shutdown request, then awaits EVERY remaining handle (dropping
-one would detach its task mid-drain). A stop signal during that drain
-exits at once, which is as crash-safe as SIGKILL. A worker returning
-before shutdown was requested counts as failure even on Ok: silence is
-not success.
-Panics surface as JoinErrors and are treated like errors. How a worker
-fails is the failure policy below.
-
-A stop request stops each worker at its next safe point. The reader drops
-its tick in flight, whose one write, the chunk's commit, follows every await.
-The runner stops before its next input or epoch roll and drops an unfinished
-batch, which a restart replays as after a crash. The manager finishes its
-tick, so an action whose preparation completed still goes out with the tick's
-recoveries, but the Hero's machine work stops early: positioning before its
-next crossed input, and a stride-0 build at least `c + 8 = 28` high (the leaf
-level of a two-level table) before its next bottom-stratum span. Finished
-spans stay in the quartet cache, and the restarted node's build resumes after
-them. Everything else runs to completion: one input's replay, a recompute
-below that height, the leaf and middle builds of the three-level table
-(seconds to minutes, unmeasured), and the tick's RPC calls (the recovery scan,
-estimation, submission). So a stop can drop a due action's preparation, which
-the restarted node prepares again after its Hero refolds the live tournaments'
-logs.
+Every stop is a crash. run() races the stop signals (SIGINT, SIGTERM)
+against the three worker handles: a signal exits at once with status 0,
+draining nothing, and any worker exit is a failure, even on Ok, since no
+worker returns on its own (a panic arrives as a JoinError; the failure
+policy below). `main` then ends the process with `_exit` while the workers
+run, as SIGKILL would: the node must survive SIGKILL anyway (out-of-memory
+kills, stop timeouts), so a second, graceful stop path would only be one
+more to trust. A stop loses only work in flight: the runner's batch, which
+the restarted node replays, and an action its tick prepared, which it
+prepares again from the cached commitments after its Hero refolds the live
+tournaments' logs.
 
 A restart cannot change what the node does. Every chain-visible action and
 every durable write is a function of finalized chain state, latest-head views
@@ -275,9 +258,8 @@ format, commitment semantics, emulator, consensus or geometry is another). A pan
 exits 101: restart with backoff and page, since a restart cannot make an
 invariant violation worse and may clear a nondeterministic one while a clock
 runs. The sequencer aborts on its panics instead, because its diagnosed
-faults cannot heal. Every exit but a usage error (exit 2, which clap prints
-to stderr) logs its cause at ERROR, panics included (a panic hook), and a failure during a signal-requested drain still fails the
-exit status.
+faults cannot heal. Every failed exit but a usage error (exit 2, which clap prints
+to stderr) logs its cause at ERROR, panics included (a panic hook).
 
 Log levels carry that split. ERROR means an operator must act: a lost or
 winnerless dispute (a loss names its case: elimination, another class's child
@@ -820,15 +802,14 @@ estimates the action at latest, and every verb's guard (phase, clock expiry,
 opening, closure, an initialized clock) makes a stale call revert there or
 leaves it the correct move, while a join waits for Solid. So a child that
 finalized during the build is joined on the next tick, one polling interval
-later, taken from T's slack over the build rather than from G. A stop request
-cuts the work short (Process layout). Two cases do put a build on the Hero's
-clock: a fresh data directory while a dispute is engaged rebuilds every
-engaged level's commitment, so upgrade or rebuild between disputes; and a
-reorg that drops a seal mid-build leaves the node silent until the build ends
-and one polling interval after. Reads pinned to the heads sampled before the
-build (the refund scan's finalized head, the join's bond, the sentry claim's
-views) may fail once on a pruned provider after a long build and retry on the
-next tick.
+later, taken from T's slack over the build rather than from G. Two cases do
+put a build on the Hero's clock: a fresh data directory while a dispute is
+engaged rebuilds every engaged level's commitment, so upgrade or rebuild
+between disputes; and a reorg that drops a seal mid-build leaves the node
+silent until the build ends and one polling interval after. Reads pinned to
+the heads sampled before the build (the refund scan's finalized head, the
+join's bond, the sentry claim's views) may fail once on a pruned provider
+after a long build and retry on the next tick.
 
 The lane is stateless. For every submission it reads the account's mined nonce
 at Latest, obtains a fresh EIP-1559 fee estimate, and signs the batch at

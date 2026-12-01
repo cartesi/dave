@@ -186,11 +186,11 @@ centralized in `test/e2e/rollups/dave/node.lua` (`root_commitment`,
 the blast radius - treat it as the interface and keep it thin.
 
 The same file owns the process lifecycle: `Dave:kill(signal)` (SIGKILL
-by default - crash scenarios deliberately skip graceful shutdown) and
-`Dave:respawn()`, which relaunches over the surviving state and appends
-to the same instance-specific node log. `Dave:wait_log(pattern, offset)`
-blocks until the log matches; `Dave:find_log(pattern, offset)` is the
-non-blocking probe for use inside the sybil drive loop. Kill points are
+by default) and `Dave:respawn()`, which relaunches over the surviving state
+and appends to the same instance-specific node log.
+`Dave:wait_log(pattern, offset)` blocks until the log matches;
+`Dave:find_log(pattern, offset)` is the non-blocking probe for use inside the
+sybil drive loop. Kill points are
 protocol events, not sleeps, so the patterns scenarios rely on are a
 stable-marker contract between the node's logging and the harness.
 The contract today (a change to this line must update the scenario that

@@ -42,7 +42,8 @@ rusqlite = { workspace = true }
 hex = { workspace = true }
 tower = "0.5"
 env_logger = "0.11.5"
-# statvfs for the data directory's free space; getrusage in measure
+# statvfs for the data directory's free space; _exit at the process end;
+# getrusage in measure
 libc = "0.2"
 
 [dev-dependencies]
