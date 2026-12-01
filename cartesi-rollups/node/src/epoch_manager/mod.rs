@@ -166,7 +166,7 @@ impl EpochManager {
             for ((label, to, _), report, lasted) in overdue {
                 let to = to.and_then(|kind| kind.to().copied()).unwrap_or_default();
                 let why = match &report.revert {
-                    Some(reason) => format!("it reverts at latest: {reason}"),
+                    Some(reason) => format!("its estimate at latest fails: {reason}"),
                     // The newest send at the stuck nonce; a relay holds an
                     // earlier one there (docs/runbooks/submit-relay.md).
                     None => format!(
@@ -694,8 +694,8 @@ fn call_key((label, request): &LaneRequest) -> CallKey {
 /// This tick's calls (one report per call, in order), each with the instant
 /// it was first planned on consecutive ticks, and those planned for
 /// PAGE_AFTER or longer. Planning reads latest and drops a call once it
-/// lands, so a call planned tick after tick has not landed: it reverts at
-/// estimation, the submit endpoint does not answer, a relay holds or dropped
+/// lands, so a call planned tick after tick has not landed: its estimate
+/// fails, the submit endpoint does not answer, a relay holds or dropped
 /// it, it is outbid, or it mines without effect. A repeat or two is routine:
 /// inclusion takes a block or two, and another honest node's copy of a step
 /// can land first.

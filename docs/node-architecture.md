@@ -231,8 +231,8 @@ response draws on C, and a transient blip never pages. The rule covers the
 reader's and the runner's ticks, the manager's tick and its dispute,
 settlement and refund planning, a sealed epoch the runner has not finished,
 and each call the manager plans: planning reads latest and drops a call once
-it lands, so a call planned for G has not landed (it reverts at estimation,
-with the reason in the error; the submit endpoint does not answer; a relay
+it lands, so a call planned for G has not landed (its estimate fails, with
+the reason in the error; the submit endpoint does not answer; a relay
 holds or dropped it; it is outbid; or it mines without effect). A sentry
 claim pages with its own cost, the missing vote: no dispute clock waits on
 it. G is
@@ -806,14 +806,13 @@ The claim first in the batch was weighed against this. It turns that
 refusal into an admission, since a pool admits a new call behind a pending
 one and mines the two together. But it puts the dispute's call behind a
 call with no deadline on every epoch. A pool short of the whole batch would
-admit the claim, about 0.73M gas of reserve and 15M when its estimate fails
-other than by a revert, and refuse the bond-carrying join until the claim
-mined. And behind a revert-protecting relay a claim overtaken by foreclosure
-or a rotation of its slot, between its send and its inclusion, would hold
-the join for the relay's hold. A bounded wait of a later move is the
-smaller price. What would reopen the order: claims found pending across
-ticks often enough for that wait to cost real time, or a purpose for the
-claim under which it should not yield.
+admit the claim, about 0.73M gas of reserve, and refuse the bond-carrying
+join until the claim mined. And behind a revert-protecting relay a claim
+overtaken by foreclosure or a rotation of its slot, between its send and its
+inclusion, would hold the join for the relay's hold. A bounded wait of a
+later move is the smaller price. What would reopen the order: claims found
+pending across ticks often enough for that wait to cost real time, or a
+purpose for the claim under which it should not yield.
 
 The copy could be removed in the lane: a call refused as a replacement
 would end its batch, costing what follows it, none of which has a deadline,
@@ -870,11 +869,13 @@ A call estimated just before the fork activates may still run out of gas
 once; the next tick re-estimates at the new prices. The limit stops at the
 EIP-7825 cap when the estimate fits under it, so the padding never makes an
 admissible call inadmissible and never funds an EIP-8037 reservoir, whose
-state gas the refund meter cannot see; estimation failing other than by a
-revert falls back to 15M. A call that already reverts at latest is not sent:
-it costs nothing, and the lane warns with its revert reason: the custom error
-decoded against the consensus, tournament and step bindings by name, or the
-RPC error as is. The manager logs
+state gas the refund meter cannot see. A call whose estimate at latest fails,
+by a revert or otherwise, is not sent: it costs nothing, and the lane warns
+with the reason: the custom error decoded against the consensus, tournament
+and step bindings by name, or the RPC error as is. The next tick plans it
+again, so a transient failure costs one polling interval, as a failed
+planning read does; a guessed limit would not rescue it, since the pool
+reserves the whole limit at the max fee against the balance. The manager logs
 an error, with that reason, once the same call (verb, target and calldata)
 has been planned for G, since the node keeps planning a step it cannot take;
 one skip is routine with several honest nodes on one commitment, when another
@@ -945,9 +946,11 @@ bonds included. After its sends the lane reads the balance and logs an error
 on each tick whose batch reserves more; the check is advisory, since holding a
 dispute step is the stall, and it speaks on the batch's first tick, which
 matters behind a private relay that accepts an unaffordable batch silently.
-The reserve is a lower bound (transactions an earlier, longer batch left
-pooled count too), and a slot on the 15M fallback inflates it. The
-provisioning floor and its assumed peak fee live in the node README.
+The reserve is a lower bound: transactions an earlier, longer batch left
+pooled count too. A join whose bond alone exceeds the balance fails its
+estimate, so it is not sent and not counted; it pages once it has been
+planned for G, with the estimate's error. The provisioning floor and its
+assumed peak fee live in the node README.
 
 ## Performance stance
 
