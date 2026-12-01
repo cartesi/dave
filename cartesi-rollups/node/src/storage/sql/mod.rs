@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 (see LICENSE)
 
 //! The create-only DDL, its store identity guard, and the source-level
-//! discipline tests.
+//! discipline test.
 
 pub mod schema;
 

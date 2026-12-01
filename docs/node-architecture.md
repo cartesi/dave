@@ -480,8 +480,6 @@ computations; the identity rows (`node_metadata` and the
 engine config) are written once at seeding and checked at startup, which
 refuses a mismatch with exit status 30 or 40; the watermark only rises; only
 collection removes rows.
-`sql/discipline.rs` pins where in-place writes and deletes may appear among
-the top-level `storage/` sources.
 GC releases boundary rows and, in the same transaction, finds the states no
 remaining row names; their directories are removed only AFTER that
 transaction commits: a crash may orphan a directory, never dangle a row. An
