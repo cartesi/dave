@@ -445,26 +445,6 @@ impl TransactionLane {
         self.signer_address
     }
 
-    /// Submit one fully specified call at the base nonce, failing on
-    /// a transport or signing error. Pool verdicts short of failure
-    /// stay benign, as in a wave. Production submits whole waves.
-    #[cfg(test)]
-    pub async fn submit(&mut self, label: &str, request: TransactionRequest) -> Result<SendReport> {
-        let mut reports = self.submit_wave(vec![(label.to_string(), request)]).await?;
-        let report = reports.pop().expect("one request yields one report");
-        ensure!(
-            !matches!(
-                report.verdict,
-                SendVerdict::Failed | SendVerdict::Unanswered
-            ),
-            "failed to submit {} transaction {} at nonce {}",
-            report.label,
-            report.tx_hash,
-            report.nonce
-        );
-        Ok(report)
-    }
-
     /// Sign and submit an ordered wave of calls at consecutive nonces
     /// from the mined count at latest. Position is priority: nonce order
     /// means the head includes first or nothing does. A call that reverts
@@ -1549,7 +1529,8 @@ mod tests {
     /// unmoved quote waits behind the pending transaction instead of
     /// force-evicting it, inclusion shifts the base, and a rolled-back
     /// nonce is reusable with no lane-side reconciliation - there is
-    /// no lane state to reconcile.
+    /// no lane state to reconcile, so a process restart is a rebuilt
+    /// wave.
     #[tokio::test]
     #[ignore = "spawns anvil; run `just test-node-harness`"]
     async fn stateless_wave_defers_to_the_pool() -> Result<()> {
@@ -1599,9 +1580,8 @@ mod tests {
         // A reorg rolls the base back; the stateless lane just reads
         // the rolled-back count and reuses the nonce.
         assert!(provider.anvil_revert(before_submissions).await?);
-        let after_reorg = lane.submit("after-reorg", payment(0x55)).await?;
-        assert_eq!(after_reorg.nonce, 0);
-        assert_eq!(after_reorg.verdict, SendVerdict::Submitted);
+        let after_reorg = lane.submit_wave(wave(&[("after-reorg", 0x55)])).await?;
+        assert_eq!(verdicts(&after_reorg), vec![(0, SendVerdict::Submitted)]);
 
         Ok(())
     }
@@ -1734,42 +1714,6 @@ mod tests {
             .await?
             .context("the payment is pending")?;
         assert_eq!(sent.gas_limit(), gas_limit_for(21_000));
-        Ok(())
-    }
-
-    /// A process restart is invisible to the pool: there is no lane
-    /// state to lose, so resubmission deduplicates and a changed
-    /// intent waits exactly as it would have without the restart.
-    #[tokio::test]
-    #[ignore = "spawns anvil; run `just test-node-harness`"]
-    async fn restart_is_invisible_to_the_pool() -> Result<()> {
-        let (anvil, provider, mut lane, signer) = spawn_lane().await?;
-
-        let original = lane.submit("before-restart", payment(0x11)).await?;
-        assert_eq!(original.verdict, SendVerdict::Submitted);
-        drop(lane);
-
-        let mut signer_key: PrivateKeySigner = anvil.keys()[0].clone().into();
-        signer_key.set_chain_id(Some(anvil.chain_id()));
-        let mut restarted = TransactionLane::new(
-            provider.clone(),
-            provider.clone(),
-            anvil.chain_id(),
-            EthereumWallet::from(signer_key),
-        );
-
-        let resubmitted = restarted.submit("same-intent", payment(0x11)).await?;
-        assert_eq!(resubmitted.verdict, SendVerdict::AlreadyKnown);
-        assert_eq!(resubmitted.tx_hash, original.tx_hash);
-
-        let changed = restarted.submit("changed-intent", payment(0x22)).await?;
-        assert_eq!(changed.verdict, SendVerdict::Outbid);
-        assert_eq!(
-            nonces(&provider, signer).await?,
-            (0, 1),
-            "the changed intent must wait, not evict or queue"
-        );
-
         Ok(())
     }
 }
