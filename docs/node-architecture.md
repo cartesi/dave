@@ -249,7 +249,7 @@ while a joined match's responses and its settlement read latest and go on
 (dimensioning.md, one delay ledger). An ingestion check
 that keeps failing means the provider keeps
 omitting logs (point the node at a complete one), or a stored chunk lacks
-one: its page names both remedies. That is the one stall a retry never heals:
+one: its error names both remedies. That is the one stall a retry never heals:
 a log missing from the tail of a catch-up chunk (rebuild the data directory).
 A tournament event that does
 not fold onto the reader's finalized prefix, or a read on the Hero's path
