@@ -36,7 +36,10 @@ carry no backlog (reviews/README.md).
 - On the release candidate's staging, the first on two levels, stop and
   restart the node mid leaf build: three-level releases never took the
   span-by-span, resumable tall build, which only the spec and engine-machine
-  tests exercise. Take a dispute there through the height-38 leaf seal (an
+  tests exercise. Record how long the restart takes from the process start
+  to the first action sent (startup, the refold of the tournament's logs,
+  re-preparation): the case for stopping as a crash rests on it staying
+  well under `G`, and it is unmeasured. Take a dispute there through the height-38 leaf seal (an
   even height, so commitment two seals), the step proof and settlement, since
   nothing has run the canonical table node-against-chain. Run it on Linux XFS
   with `reflink=1`, operated from the README by someone who did not write the
