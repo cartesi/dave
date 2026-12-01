@@ -335,14 +335,14 @@ mod tests {
             crate::engine::Run {
                 hash: machine_hash,
                 repetitions: alloy::primitives::U256::from(
-                    (1u64 << rollups_machine::window_height(stride)) - 7,
+                    (1u64 << crate::engine::Structure::PRODUCTION.window_height(stride)) - 7,
                 ),
             },
         ];
         let window_1 = vec![crate::engine::Run {
             hash: machine_hash,
             repetitions: alloy::primitives::U256::from(
-                1u64 << rollups_machine::window_height(stride),
+                1u64 << crate::engine::Structure::PRODUCTION.window_height(stride),
             ),
         }];
 

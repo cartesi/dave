@@ -92,12 +92,6 @@ fn capture_machine_memory_proof(
     })
 }
 
-/// Level-0 leaves in one input window at the run stride (the pinned
-/// geometry's root stride); also the height of a window's subtree.
-pub fn window_height(log2_run_stride: u64) -> u64 {
-    Structure::PRODUCTION.window_height(log2_run_stride)
-}
-
 /// The canonical quartet coordinate of a window's final level-0
 /// subtree root: one ordinary cache row per input, written by the
 /// open regime as the window closes. It is final by the frontier rule:
@@ -110,7 +104,7 @@ pub fn window_root_quartet(
     crate::engine::Quartet {
         epoch,
         log2_stride: log2_run_stride,
-        height: window_height(log2_run_stride),
+        height: Structure::PRODUCTION.window_height(log2_run_stride),
         shift: alloy::primitives::U256::from(window),
     }
 }

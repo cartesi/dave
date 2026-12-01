@@ -21,7 +21,7 @@ use super::snapshots::{
     insert_snapshot_in, release_boundaries_in, remove_orphan_dirs, snapshot_path,
 };
 use super::{Input, Settlement, Storage, rollups_machine};
-use crate::engine::Run;
+use crate::engine::{Run, Structure};
 
 use crate::merkle::Digest;
 use anyhow::Context;
@@ -103,7 +103,7 @@ fn fold_window_root(runs: &[Run], log2_run_stride: u64) -> Digest {
                 u64::try_from(run.repetitions).expect("window runs fit u64"),
             )
         }),
-        rollups_machine::window_height(log2_run_stride),
+        Structure::PRODUCTION.window_height(log2_run_stride),
     )
     .expect("recorded runs tile their window (the collect pads the tail)")
     .root_hash()
@@ -567,7 +567,7 @@ impl Storage {
         let roots = self.window_root_range(
             epoch,
             log2_run_stride,
-            rollups_machine::window_height(log2_run_stride),
+            Structure::PRODUCTION.window_height(log2_run_stride),
             recorded,
         )?;
         let tree = crate::engine::level0_tree(roots, boundary, &config.structure, log2_run_stride)?;
@@ -665,7 +665,7 @@ mod tests {
             Run {
                 hash: boundary,
                 repetitions: alloy::primitives::U256::from(
-                    (1u64 << rollups_machine::window_height(log2_run_stride)) - 5,
+                    (1u64 << Structure::PRODUCTION.window_height(log2_run_stride)) - 5,
                 ),
             },
         ]
@@ -680,7 +680,7 @@ mod tests {
         vec![Run {
             hash: boundary,
             repetitions: U256::from(
-                1u64 << rollups_machine::window_height(rollups_machine::test_run_stride()),
+                1u64 << Structure::PRODUCTION.window_height(rollups_machine::test_run_stride()),
             ),
         }]
     }
@@ -803,7 +803,7 @@ mod tests {
         let _ = s.window_root_range(
             9,
             rollups_machine::test_run_stride(),
-            rollups_machine::window_height(rollups_machine::test_run_stride()),
+            Structure::PRODUCTION.window_height(rollups_machine::test_run_stride()),
             3,
         );
     }
@@ -817,7 +817,7 @@ mod tests {
         let _ = s.window_root_range(
             9,
             rollups_machine::test_run_stride(),
-            rollups_machine::window_height(rollups_machine::test_run_stride()),
+            Structure::PRODUCTION.window_height(rollups_machine::test_run_stride()),
             2,
         );
     }
@@ -1118,7 +1118,7 @@ mod tests {
                         u64::try_from(run.repetitions).expect("window-sized"),
                     )
                 }),
-                rollups_machine::window_height(stride),
+                Structure::PRODUCTION.window_height(stride),
             )
             .unwrap()
             .root_hash();
