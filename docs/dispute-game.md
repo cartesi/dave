@@ -347,6 +347,16 @@ adversarial traces, and the finite-state model are recorded in
   common height. Both statements treat transaction capacity as available
   when needed; finite blockspace is a separate source of wall-clock
   serialization.
+- At two levels, a root match whose child `s` claims join is deleted within
+  `c0 + W1 * ceil(log2(max(1, s)))` of any instant it is live. `W1` is the
+  leaf window, and `c0 = 2A + H0 * G` covers the root bisection and the
+  child's joining window together. With `N` claim postings in the root and
+  all its children, and `y = log2(N)`, the root finishes within
+  `A + c0 * (2 ln 2) * y + W1 * ((ln 2) * (y - log2(y))^2 + 2y + 0.4)` of
+  its start, under the same conditions and for every arrival schedule. An
+  attack that funds the later root waves more heavily reaches about
+  `y^2 / 2` rounds, twice the balanced construction, and a second argument
+  puts the bound's leading constant at the same `1/2`.
 - The timeout argument charges each elapsed interval at most once: a
   paused bisection winner inherits the responder's overdue interval,
   while a running leaf winner has already paid for it through its live
@@ -372,8 +382,10 @@ The status of the delay claims is:
 | --- | --- | --- |
 | At least `floor(K / 2)` clocks run | Single-level leaf tournament | Exact structural lower bound |
 | `K(t + W) <= ceil(K(t) / 2)` | Joining closed, prompt cleanup, available transaction capacity | Conditional single-level bound |
-| Balanced `(log2(N) / L)^L` shape | Multi-level claim-reservoir construction | Asymptotic attack construction |
-| General attacker-versus-correct delay | Arbitrary recursive arrivals and finite blockspace | Open non-claim |
+| Root finish within order `W * (log2(N))^2` of its start | Two levels, any arrival schedule, prompt cleanup, available transaction capacity | Conditional two-level bound |
+| About `(log2(N))^2 / 2` rounds by funding late root waves | Two-level claim-reservoir construction, counted in rounds | Attack construction, not replayed on chain |
+| Balanced `(log2(N) / L)^L` shape | Multi-level claim-reservoir construction | Asymptotic attack construction, not the worst at two levels |
+| Delay under finite blockspace or late cleanup, and at more than two levels | Arbitrary recursive arrivals | Open non-claim |
 
 Clock-induced delay and transaction work are different properties. A skewed
 arrival schedule can force a correct survivor through a number of matches
@@ -1064,8 +1076,10 @@ survival under the budgets"). It is evidence for two levels in a small box,
 not a theorem. The second contracts audit (2026-11-10) extended the search
 to one to four levels (`MultiLevelHonestSurvival.t.sol`) and added a second
 adversary at two and three levels (`DefendedWalk.t.sol`); both are seeded
-searches in small boxes. Remaining liveness work is unchanged: an unbounded
-proof or counterexample of termination and delay, and a recursive argument
+searches in small boxes. Delay at two levels now has a proof under prompt
+cleanup and available transaction capacity (prt-delay-bound.md, "Two-level
+bound"). What remains: honest survival as a theorem instead of a search,
+delay under finite blockspace and late cleanup, and a recursive argument
 that holds for every level count. The finite searches discover and retain
 clock schedules; they must not be presented as that general theorem.
 

@@ -4,7 +4,7 @@ The derivation record behind the delay-bound invariants stated in
 [`dispute-game.md`](dispute-game.md#delay-work-and-bracket-shape): the
 population and clock accounting, the potential-function bound, worked
 adversarial lower-bound traces, the finite-state exhaustive model, and
-the multi-level asymptotic attack shapes. The code and its property
+the two-level bound with the attack that meets it. The code and its property
 tests remain the source of truth. The claim-status table in
 dispute-game.md governs how far any expression here may be relied on;
 this document exists so that the derivations can be checked, not so
@@ -174,43 +174,230 @@ charging each elapsed interval at most once: a paused bisection winner inherits
 the responder's overdue interval, while a running leaf winner has already paid
 for it through its live remainder. The win then forgives at most one `G` of it.
 
-For the canonical two-level deployment, let `A_i` denote the allowance-scale
-term available at level `i`. An attack with `R` root claims and `S` claims in
-each slow child has the approximate allowance-only delay shape
+## Two-level bound
+
+The canonical deployment has a root tournament and leaf children. This
+section bounds the time from the root's start to its finish in the number
+`N` of claim postings (paid joins, by anyone, in the root and in every child
+together, the correct side's included), and gives the attack that comes
+within a constant of the bound. Write `y = log2(N)`.
+
+The conditions are the one-level bound's: permissionless cleanup is prompt
+(every timeout, elimination and child propagation lands in its first eligible
+block) and transaction capacity is available when needed. Under them the
+bound holds for every schedule: late joins, staggered arrivals, any pairing
+order, refills on child return.
+
+### Per-match windows
+
+Every clock in the root or in a child is at most `A`, the root allowance: a
+late join starts with less, a child's allowance is its parent pair's
+`max(r1, r2)`, and a returned winner is clamped to that envelope.
+
+- A child match present at instant `t` resolves by `t + W1`, with
+  `W1 = 2A + H1 * G`, the one-level window above. So a child that `s` claims
+  join finishes within `W1 * ceil(log2(max(1, s)))` of its closure.
+- A root match present at instant `t`, whose child `s` claims join, is
+  deleted by `t + c0 + W1 * ceil(log2(max(1, s)))`, with `c0 = 2A + H0 * G`.
+  If it is still bisecting with balances `b1` and `b2` and `h` responses
+  left, the potential identity gives `e + r1 + r2 <= b1 + b2 + h * G` for
+  the time `e` to its seal and the remainders `r1` and `r2` the seal leaves.
+  Within that time it is either deleted by timeout, or sealed with its child
+  closed, since the child's allowance is `max(r1, r2) <= r1 + r2`. If it is
+  already sealed, its child closes within `A`. After closure the child takes
+  its halving windows, and prompt propagation deletes the root match when
+  the child finishes. So the root bisection and the child's joining window
+  share one `c0`; they do not add up to `3A`.
+
+### Upper bound
+
+For every `N >= 2`, with `T` the root's finish measured from its start,
 
 ```text
-log2(R) * (A0 + log2(S) * A1)
+T <= A + c0 * (2 ln 2) * y
+       + W1 * ((ln 2) * (y - log2(y))^2 + 2y + 0.4)
 ```
 
-For `L` per-level reservoirs `n_i`, with total claim instances approximately
-`N = product(n_i)`, the deepest nested allowance term has the shape
+The root closes at `A`. After that nothing joins it, so its live population
+`K` only falls, and it holds `floor(K / 2)` matches at every instant, because
+a winner that returns re-pairs inside the call that deletes its match. List
+the root matches deleted after closure from the last one backwards: match `j`
+is the `j`-th from last, of `P` in all. Let `tau_j` be its duration from
+creation to deletion, `d_j` the gap between the deletion before it (closure,
+for `j = P`) and its own, and `k_j` the live population just before its
+deletion. `T - A` is the sum of the gaps.
+
+1. Weights. Each deletion lowers `K` by at least one and `k_1 >= 2`, so
+   `k_j >= j + 1`, and `c_j = floor(k_j / 2) >= floor((j + 1) / 2)` matches
+   are live throughout gap `d_j`, with `c_j` not decreasing in `j`. A match
+   live after deletion `r + 1` is one of the matches `1..r`, and a match's
+   duration covers the time it is live, so for every `r`
+
+   ```text
+   tau_1 + ... + tau_r >= c_1 * d_1 + ... + c_r * d_r
+   ```
+
+   Summing by parts with the non-increasing weights `1 / c_j`:
+
+   ```text
+   T - A = sum d_j = sum (1 / c_j) * (c_j * d_j)
+        <= sum (1 / c_j) * tau_j
+        <= sum a_j * tau_j,        a_j = 1 / floor((j + 1) / 2)
+   ```
+
+   The last two matches to finish count in full, the two before them at half
+   weight, the next two at a third. A long match delays the root only as far
+   as few others are still running beside it, and that is all the
+   asynchronous pairing buys.
+
+2. Budget. Let `s_j` claims join match `j`'s child, and
+   `rho_j = ceil(log2(max(1, s_j)))`. The root-match window gives
+   `tau_j <= c0 + W1 * rho_j`, and `2^rho_j <= 2 * s_j + 1`. The root holds
+   at least `P + 1` of the `N` postings, so the children hold at most
+   `N - P - 1`, and
+
+   ```text
+   sum 2^rho_j <= 2 * (N - P - 1) + P < 2N
+   ```
+
+3. The `c0` term. `P <= N - 1`, and `a_1 + ... + a_(N-1) <= 2 ln(N)`. The
+   sum is `2 * H_m` for `N = 2m + 1` and `2 * H_(m-1) + 1 / m` for `N = 2m`,
+   with `H_m` the harmonic number. `H_m <= ln(2m + 1)` by induction from
+   `ln(1 + x) >= 2x / (2 + x)`, and the same inequality covers the odd
+   term.
+
+4. The `W1` term. Maximizing `sum a_j * rho_j` over `rho_j >= 0` under the
+   budget is a concave program in `x_j = 2^rho_j`. Its optimum is
+   `x_j = max(1, a_j / lambda)`, which spends the budget on a prefix `1..K`
+   of the weights, and Jensen's inequality on that prefix, with
+   `A_K = a_1 + ... + a_K`, gives
+
+   ```text
+   sum a_j * rho_j <= A_K * log2(2N / A_K) + sum_(j <= K) a_j * log2(a_j)
+   ```
+
+   Write `t = A_K / 2` and `S_K = sum_(j <= K) a_j * ln(1 / a_j)`, so that
+   the right side is `(2t * ln(N / t) - S_K) / ln 2`. With `gamma` Euler's
+   constant, the estimates `H_m < ln(m + 1) + gamma` and
+   `sum_(i <= m) ln(i) / i >= (ln(m + 1))^2 / 2 - ((ln 3)^2 - ln 2) / 2`
+   give `S_K > (t - gamma)^2 - 0.577` for every `K`, even or odd. The
+   tangent of `t * ln(t)` at `t = ln(N)` gives
+   `2t * ln(t) >= 2t * ln(ln(N)) + 2t - 2 ln(N)`. What is left is a
+   quadratic in `t`:
+
+   ```text
+   -t^2 + 2 * B * t + 2 ln(N) - gamma^2 + 0.577
+   B = ln(N) - ln(ln(N)) - 1 + gamma,   0 < B < (ln 2) * (y - log2(y))
+   ```
+
+   Its maximum is `B^2 + 2 ln(N) + 0.244`, which divided by `ln 2` is below
+   `(ln 2) * (y - log2(y))^2 + 2y + 0.4`.
+
+The closed form is not tight for the program it bounds: over
+`2 <= N <= 2^14` the program's exact optimum stays at least 0.98 rounds
+below it.
+
+The constant `ln 2` on the square is the proof's, not the game's. A second
+argument, stepping through the root by quantiles, brings it to `1/2`. At an
+instant with `M` live root matches, their children are disjoint, so fewer
+than `eps * M` of them were joined by more than `N / (eps * M)` claims, and
+the rest are deleted within `c0 + W1 * (1 + log2(N / (eps * M)))`. Each such
+step cuts `K - 1` by the factor `(1 + eps) / 2`. Summing the steps with
+`eps = 2 / y` gives, for `y >= 6` and `alpha = 1 - log2(1 + 2 / y)`,
 
 ```text
-A_(L - 1) * product(log2(n_i))
+T <= A + c0 * (y / alpha + 1)
+       + W1 * (y^2 / (2 * alpha) + y * log2(y) / alpha
+               + (2 + 1 / alpha) * y + 1)
 ```
 
-Under comparable per-level allowance and claim costs, the balanced construction
-uses `n_i ~= N^(1/L)` and has the familiar leading shape
+whose leading term is `W1 * y^2 / 2`. It is the smaller bound only for
+populations far past any that bonds could fund; its use is that it meets the
+attack below.
+
+### The attack that meets it
+
+Count rounds: a child that `s` claims join can be kept running for
+`ceil(log2(s))` halving rounds of about one allowance each. The balanced
+construction puts `sqrt(N)` claims in the root and `sqrt(N)` in each child,
+for `(y / 2)^2` rounds. It is not the worst one, because it funds every
+child alike while the early root waves have many matches running side by
+side and the last waves have one.
+
+The wave construction spends alike per wave instead. Join
+`R = 2^(k - 1) + 1` root claims at once. The root then runs `k` waves of
+`2^(k - 2), ..., 2, 1, 1` concurrent matches, each wave's survivors
+re-pairing with each other and with the dangling claim. Give every wave the
+same share `(N - R) / k` of the remaining postings, split evenly among its
+matches: early children are small, and the last children hold about `N / k`
+claims each. The rounds add up to
 
 ```text
-A * (log2(N) / L)^L
+k * log2((N - R) / k) - (k - 1) * (k - 2) / 2
 ```
 
-These asymptotic expressions suppress finite response terms. For a conservative
-one-level leaf window, substitute `W_i = 2A_i + H_i * G` for an
-allowance-only term. The construction requires a full adversarial reservoir of
-order `product(n_i)`. Here `N` counts claim instances across distinct
-tournament contracts, not unique actors. Different per-level bond values change
-the budget-balancing point.
+and `k` near `y - log2(y)` gives `y^2 / 2 - y * log2(y)` plus a term linear
+in `y`: twice the balanced construction's square term, and the leading term
+of the second upper bound. Optimizing the split by wave, a child lasting one
+round whatever joins it, reaches at least
+`y^2 / 2 - y * log2(y) + 1.5 * y` rounds for every `N` from 16 to `2^13`
+and at the powers of two checked up to `2^50`.
 
-The construction is not a recursive upper bound over every asynchronous
-ordering. The retained on-chain trace validates concurrent-child population
-mechanics for its fixed four-root, four-child-claim shape, not the expression's
-worst-case timing.
+On the contract's clocks a wave costs about one allowance in the root, where
+one Sybil of each pair spends its clock across its turns before the seal,
+plus one leaf window of about `A + H1 * G` per child round. The stall drains
+only the pair's shorter clock: the child takes the longer remainder as its
+allowance and returns its winner with it, so the survivor enters the next
+wave with about `A` again. That reading is an argument from the clock rules
+above. No multi-wave attack is replayed against `Tournament`.
+
+At the canonical table on Ethereum (`A` = 10,220 minutes, `G` = 5,
+`H0 = 54`, `H1 = 38`, so `c0` = 20,710 and `W1` = 20,630 minutes), with the
+attack counted as one root stall and its child rounds per wave, at
+`A + H1 * G` per round:
+
+| Postings `N` | Upper bound | Attack rounds | Attack |
+| --- | --- | --- | --- |
+| `2^4` | 247 days | 9 | 65 days |
+| `2^8` | 650 days | 31 | 224 days |
+| `2^12` | 1,299 days | 66 | 477 days |
+| `2^16` | 2,220 days | 116 | 839 days |
+| `2^20` | 3,426 days | 180 | 1,301 days |
+
+The factor between the two columns, about 2.6 to 4, has two sources. The
+first proof's `ln 2` against the attack's `1/2` is about 1.3 on the square
+term. The window `W1 = 2A + H1 * G` against the `A + H1 * G` an attacker
+reaches per round is about 2: the one-level window charges both clocks of a
+pair where the reachable schedules spend one. Closing the second is
+one-level work, and open. At the smallest populations the traces of the
+next section are exact and the bound is loose.
+
+`N` counts postings, not capital. A finished tournament pays its winner one
+bond plus a tenth of what is left above it and burns the rest, so every
+claim in a tournament of two or more leaves at least `0.45` of a bond
+burned or paid out as refunds. Capital recycled through winners therefore
+funds at most `20 / 9` of its face in such postings, which moves `y` by less
+than `1.16`, as long as refunds repay gas and are not income. A child that
+one claim joins returns the whole bond, and lasts only its closure, as an
+empty one does. Different bond values per level move `y` by a constant too.
+
+Three things stay outside the bound:
+
+- Finite blockspace. Serializing the adversary's transactions, and the
+  cleanup calls they force, is a separate wall-clock term.
+- Late cleanup. A timeout or propagation that lands after its first
+  eligible block adds its lateness, up to the point where the match or the
+  child becomes eliminable.
+- More levels. For `L` levels the balanced construction with `N^(1/L)`
+  claims per reservoir gives `(log2(N) / L)^L` rounds. The two arguments
+  above are expected to extend by induction to `(log2(N))^L / L!` for both
+  the wave attack and the bound, a factor `L^L / L!` over the balanced
+  shape. That induction is not written out or checked here: a lead, not a
+  claim.
 
 ## Two-level small-population prices
 
-The asymptotic shapes above suppress a per-delegation floor that dominates at
+The round counts above suppress a per-delegation floor that dominates at
 small populations. When a parent match seals, its child receives the pair's
 greater remainder `max(r1, r2)`, and the child is finished no earlier than
 its closure, whoever joins it. Against a correct side that responds within
@@ -231,11 +418,11 @@ blocks, `G = 25`, `T = 600`) give:
 | one root and two leaf bonds in the correct side's child | about `3A` | about `2A` |
 
 Two root bonds, 0.72 ETH at the work price, therefore buy about 21.5 days of
-extra settlement with no censorship and a fully responsive correct side,
-about twice what `log2(R) * (A0 + log2(S) * A1)` gives for `R = 3`,
-`S = 1`. Past these first delegations the bracket halving takes over and
-delay grows logarithmically in bonds. Nothing here exceeds the accepted
-per-epoch vandalism or the delay non-claim; it prices them.
+extra settlement with no censorship and a fully responsive correct side.
+Past these first delegations the bracket halving takes over and delay grows
+with the square of the logarithm of the bonds ("Two-level bound"). Nothing
+here exceeds the accepted per-epoch vandalism or the delay non-claim; it
+prices them.
 
 ## Post-closure staggered release
 
