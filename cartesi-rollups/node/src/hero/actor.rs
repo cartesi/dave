@@ -194,7 +194,7 @@ impl Hero {
                     started.elapsed(),
                     latest_head.number
                 );
-                request = Some(request_prepared(&chain, action, latest_head).await?);
+                request = Some(request_prepared(&chain, action).await?);
             }
             HeroDecision::Wait(reason) => {
                 if reason.missed() {
@@ -293,11 +293,7 @@ fn report_slow_tick(started: Instant, outcome: impl std::fmt::Display) {
 /// The only production dispatch seam for a prepared Hero action. Matching one
 /// enum value yields exactly one mutation request; no error path selects a
 /// second verb from the same observation.
-async fn request_prepared(
-    chain: &Chain,
-    action: PreparedArenaAction,
-    head: ChainHead,
-) -> Result<LaneRequest> {
+async fn request_prepared(chain: &Chain, action: PreparedArenaAction) -> Result<LaneRequest> {
     let provider = chain.provider();
     // Name each verb and its match as the request enters the wave,
     // immediately before the tick submits it.
@@ -309,7 +305,7 @@ async fn request_prepared(
             right_child,
         } => {
             info!("submit Hero action: join tournament {tournament}");
-            let bond = read_bond(chain, tournament, head).await?;
+            let bond = read_bond(chain, tournament).await?;
             sender::join_tournament(
                 provider,
                 tournament,
@@ -452,13 +448,6 @@ mod tests {
         }
     }
 
-    fn head() -> ChainHead {
-        ChainHead {
-            number: 9,
-            hash: alloy::primitives::B256::repeat_byte(9),
-        }
-    }
-
     #[tokio::test]
     async fn each_prepared_variant_yields_its_verb_and_only_the_join_reads_the_bond() {
         let (provider, asserter, requests) = recording_provider();
@@ -550,7 +539,7 @@ mod tests {
 
         for (action, verb, selector) in actions {
             let is_join = matches!(action, PreparedArenaAction::Join { .. });
-            let (label, request) = request_prepared(&chain, action, head()).await.unwrap();
+            let (label, request) = request_prepared(&chain, action).await.unwrap();
             assert_eq!(label, verb);
             assert_eq!(&request.input.input().unwrap()[..4], selector.as_slice());
             assert_eq!(request.to, Some(TxKind::Call(tournament)));
@@ -558,16 +547,13 @@ mod tests {
         }
         assert!(asserter.read_q().is_empty());
 
-        // The one read is the join's bond, pinned to the action head.
+        // The one read is the join's bond, at latest.
         let requests = requests.lock().unwrap();
         let calls: Vec<_> = requests
             .iter()
             .filter(|request| request["method"] == "eth_call")
             .collect();
         assert_eq!(calls.len(), 1);
-        assert_eq!(
-            calls[0]["params"][1],
-            serde_json::json!(format!("{:#x}", head().hash))
-        );
+        assert_eq!(calls[0]["params"][1], serde_json::json!("latest"));
     }
 }

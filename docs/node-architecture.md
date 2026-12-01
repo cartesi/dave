@@ -812,7 +812,7 @@ engaged rebuilds every engaged level's commitment, so upgrade or rebuild
 between disputes; and a reorg that drops a seal mid-build leaves the node
 silent until the build ends and one polling interval after. Reads pinned to
 the heads sampled before the build (the refund scan's finalized head, the
-join's bond, the sentry claim's views) may fail once on a pruned provider
+sentry claim's views) may fail once on a pruned provider
 after a long build and retry on the next tick.
 
 The lane is stateless. For every submission it reads the account's mined nonce

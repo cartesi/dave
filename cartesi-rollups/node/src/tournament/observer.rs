@@ -125,12 +125,12 @@ pub async fn read_descriptor(
         .with_context(|| format!("decode descriptor for tournament {address}"))
 }
 
-/// Read a tournament's join bond at the block of the intent being
-/// fulfilled. The contract rejects a join that deposits less.
-pub async fn read_bond(chain: &Chain, tournament: Address, head: ChainHead) -> AnyResult<U256> {
+/// Read a tournament's join bond; the contract rejects a join that deposits
+/// less. A pure function of the tournament's immutable arguments, so read at
+/// latest: a head pinned before a long build may be pruned by then.
+pub async fn read_bond(chain: &Chain, tournament: Address) -> AnyResult<U256> {
     tournament::Tournament::new(tournament, chain.provider())
         .bondValue()
-        .block(head.block_id())
         .call()
         .await
         .with_context(|| format!("read bond for tournament {tournament}"))
