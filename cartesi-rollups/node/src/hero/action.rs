@@ -519,7 +519,7 @@ mod tests {
         }]
     }
 
-    fn source() -> DisputeSource<ToyFactory> {
+    fn source() -> (tempfile::TempDir, DisputeSource<ToyFactory>) {
         toy_source(S_SMALL, &script())
     }
 
@@ -590,7 +590,7 @@ mod tests {
         side: MatchSide,
         build_live: impl FnOnce(&mut DisputeSource<ToyFactory>, &LevelCoords) -> LiveMatch,
     ) -> Fixture {
-        let mut source = source();
+        let (_dir, mut source) = source();
         let initial_hash = ToyStf::hash_of(0);
         let descriptor = descriptor(ROOT, 0, kind, initial_hash, U256::ZERO, log2_stride, height);
         let coords = LevelCoords::new(0, U256::ZERO, log2_stride, height);
@@ -622,7 +622,7 @@ mod tests {
     }
 
     fn join_fixture() -> Fixture {
-        let mut source = source();
+        let (_dir, mut source) = source();
         let initial_hash = ToyStf::hash_of(0);
         let descriptor = descriptor(
             ROOT,
@@ -783,7 +783,7 @@ mod tests {
     }
 
     fn propagation_fixture(side: MatchSide) -> Fixture {
-        let mut source = source();
+        let (_dir, mut source) = source();
         let root_initial = ToyStf::hash_of(0);
         let parent_descriptor = descriptor(ROOT, 0, NON_LEAF, root_initial, U256::ZERO, 3, 4);
         let parent_coords = LevelCoords::new(0, U256::ZERO, 3, 4);
