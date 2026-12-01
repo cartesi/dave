@@ -878,12 +878,13 @@ impl LeafCase {
 /// Period 8 builds from big-cycle roots (height 28, the path a switch to
 /// the collect API replaces) and period 7 by plain collection (height 27,
 /// the three-level leaf). The periods sit where the leaf semantics
-/// change: a fed window start, an accepted yield (echo's input 0 runs
-/// 2,224,031 mcycles), a rejection's revert (echo's input 2 runs 151,403
-/// and yield's 702,302), a revert crossed while positioning (yield's
-/// input 1), and a padding window. Period 18, the two-level leaf, is the
-/// same builder at a greater height; the CLI spent about 2 minutes on a
-/// mostly idle period-17 leaf and more than 13 on a dense one, and a
+/// change: a fed window start (input 0's, and a later input's, whose
+/// positioning first replays an epoch prefix), an accepted yield (echo's
+/// input 0 runs 2,224,031 mcycles), a rejection's revert (echo's input 2
+/// runs 151,403 and yield's 702,302), a revert crossed while positioning
+/// (yield's input 1), and a padding window. Period 18, the two-level leaf,
+/// is the same builder at a greater height; the CLI spent about 2 minutes
+/// on a mostly idle period-17 leaf and more than 13 on a dense one, and a
 /// period-18 leaf spans twice the cycles.
 fn leaf_cases() -> Vec<LeafCase> {
     let case = |program, log2_period, input, period| LeafCase {
@@ -895,6 +896,7 @@ fn leaf_cases() -> Vec<LeafCase> {
     vec![
         case("echo", 8, 0, 0),
         case("echo", 8, 0, 8687),
+        case("echo", 8, 1, 0),
         case("echo", 8, 2, 591),
         case("echo", 8, 4, 0),
         case("echo", 7, 0, 0),
