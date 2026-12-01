@@ -5,7 +5,7 @@ pragma solidity ^0.8.8;
 
 import {EmulatorConstants} from "step/src/EmulatorConstants.sol";
 
-import {DeploymentScript, Seconds} from "../../script/Deployment.s.sol";
+import {DeploymentScript} from "../../script/Deployment.s.sol";
 import {TableTournamentParametersProvider} from "../fixtures/TableTournamentParametersProvider.sol";
 
 import {ClockBudgets} from "src/arbitration-config/ClockBudgets.sol";
@@ -26,9 +26,14 @@ contract DevnetGeometryDeploymentScript is DeploymentScript {
             + EmulatorConstants.ROLLUP_LOG2_MAX_MCYCLES_PER_ADVANCE_STATE
             + EmulatorConstants.ROLLUP_LOG2_MAX_UARCH_CYCLES_PER_MCYCLE;
 
-    /// @notice The former canonical three-level table's rows and 30-minute
-    /// commitment budget, kept as the test shape now that production runs
-    /// two levels.
+    /// @notice Blocks the test table grants an action to land.
+    uint64 constant RESPONSE_BLOCKS = 25;
+
+    /// @notice Blocks the test table grants a commitment build.
+    uint64 constant COMMITMENT_BLOCKS = 150;
+
+    /// @notice The former canonical three-level table's rows, kept as the
+    /// test shape now that production runs two levels.
     function runThreeLevel() external {
         _registerChains();
         _registerChainKinds();
@@ -36,10 +41,14 @@ contract DevnetGeometryDeploymentScript is DeploymentScript {
     }
 
     /// @notice The three-level table provider's constructor arguments.
-    /// @dev Should be called after `_registerChains` and `_registerChainKinds`.
+    /// @dev The test table's clocks are block counts chosen for fast tests,
+    /// not a wall-clock model, so they do not follow the registry's devnet
+    /// block time: tests mine on demand, and a table that grew with the
+    /// modeled block time would only make them mine more. No censorship, as
+    /// on every devnet.
     function _threeLevelProviderArguments()
         internal
-        view
+        pure
         returns (bytes memory)
     {
         uint64[] memory log2steps = new uint64[](3);
@@ -47,18 +56,24 @@ contract DevnetGeometryDeploymentScript is DeploymentScript {
         (log2steps[0], heights[0]) = (44, 48);
         (log2steps[1], heights[1]) = (27, 17);
         (log2steps[2], heights[2]) = (0, 27);
-        return
-            _tableProviderArguments(
-                log2steps, heights, Seconds.wrap(30 minutes)
-            );
+        // One block per second, so the model's seconds are blocks.
+        return _tableProviderArguments(
+            log2steps,
+            heights,
+            ClockBudgets.Model({
+                blockMilliseconds: 1000,
+                censorshipSeconds: 0,
+                inclusionSeconds: RESPONSE_BLOCKS,
+                commitmentSeconds: COMMITMENT_BLOCKS
+            })
+        );
     }
 
     function _tableProviderArguments(
         uint64[] memory log2steps,
         uint64[] memory heights,
-        Seconds commitmentBudget
-    ) internal view returns (bytes memory) {
-        ClockBudgets.Model memory clocks = _getClockModel(commitmentBudget);
+        ClockBudgets.Model memory clocks
+    ) internal pure returns (bytes memory) {
         return abi.encode(
             log2steps,
             heights,

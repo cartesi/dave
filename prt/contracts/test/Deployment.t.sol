@@ -70,8 +70,18 @@ contract DeploymentTest is Test {
     }
 
     function testDevnetClockCalibration() public {
-        // Devnets tolerate no censorship.
-        _assertBudgets(_rowZero(31337), 0);
+        // Devnets tolerate no censorship and are modeled at 1 s blocks: the
+        // wall-clock budgets of every chain, one block per second.
+        TournamentParameters memory row = _rowZero(31337);
+        uint64 response = 5 minutes;
+        uint64 commitment = ArbitrationConstants.COMMITMENT_BUDGET;
+        assertEq(Time.Duration.unwrap(row.responseBudget), response);
+        assertEq(Time.Duration.unwrap(row.commitmentBudget), commitment);
+        assertEq(
+            Time.Duration.unwrap(row.maxAllowance),
+            2 * response + (ArbitrationConstants.LEVELS - 1)
+                * (commitment + 2 * response)
+        );
     }
 
     function testEthereumMainnetClockCalibration() public {
