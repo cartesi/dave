@@ -545,8 +545,10 @@ impl TransactionLane {
     /// The padded estimate at latest ([`gas_limit_for`]), or why the
     /// estimate failed, for whatever reason (the call is not sent). A
     /// transient failure costs one polling interval, as a failed planning
-    /// read does; a sized guess would not rescue the call, since the pool
-    /// reserves the whole limit at the max fee against the balance.
+    /// read does, plus the wait behind a pending call when a later call of
+    /// the wave took the nonce and has not mined by the next tick; a sized
+    /// guess would not rescue the call, since the pool reserves the whole
+    /// limit at the max fee against the balance.
     async fn gas_limit(&self, label: &str, request: &TransactionRequest) -> Result<u64, String> {
         let mut probe = request.clone();
         probe.set_from(self.signer_address);

@@ -845,7 +845,10 @@ by a revert or otherwise, is not sent: it costs nothing, and the lane warns
 with the reason: the custom error decoded against the consensus, tournament
 and step bindings by name, or the RPC error as is. The next tick plans it
 again, so a transient failure costs one polling interval, as a failed
-planning read does; a guessed limit would not rescue it, since the pool
+planning read does. The next call of the batch takes the nonce the skipped
+call would have had, so a skipped move can find that call still pending on
+the next tick, and then waits behind it as it does behind any pending claim
+or refund (below). A guessed limit would not rescue it, since the pool
 reserves the whole limit at the max fee against the balance. The manager logs
 an error, with that reason, once the same call (verb, target and calldata)
 has been planned for G, since the node keeps planning a step it cannot take;
