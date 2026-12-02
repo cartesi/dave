@@ -362,10 +362,13 @@ allowance and returns its winner with it, so the survivor enters the next
 wave with about `A` again. That reading is an argument from the clock rules
 above. No multi-wave attack is replayed against `Tournament`.
 
-At the canonical table on Ethereum (`A` = 10,220 minutes, `G` = 5,
-`H0 = 54`, `H1 = 38`, so `c0` = 20,710 and `W1` = 20,630 minutes), with the
-attack counted as one root stall and its child rounds per wave, at
-`A + H1 * G` per round:
+The clocks count blocks, so the minutes and days below are block counts at
+12 seconds a block (a day is 7,200 blocks), and missed slots stretch them in
+wall-clock time ([`dispute-game.md`](dispute-game.md#clock-model)). At the
+canonical table on Ethereum (`A` = 10,220 minutes, `G` = 5, `H0 = 54`,
+`H1 = 38`, so `c0` = 20,710 and `W1` = 20,630 minutes), with the attack
+counted as one root stall and its child rounds per wave, at `A + H1 * G` per
+round:
 
 | Postings `N` | Upper bound | Attack rounds | Attack |
 | --- | --- | --- | --- |
