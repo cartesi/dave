@@ -350,8 +350,8 @@ adversarial traces, and the finite-state model are recorded in
 - At two levels, a root match whose child `s` claims join is deleted within
   `c0 + W1 * ceil(log2(max(1, s)))` of any instant it is live. `W1` is the
   leaf window, and `c0 = 2A + H0 * G` covers the root bisection and the
-  child's joining window together. With `N` claim postings in the root and
-  all its children, and `y = log2(N)`, the root finishes within
+  child's joining window together. With `N >= 2` claim postings in the root
+  and all its children, and `y = log2(N)`, the root finishes within
   `A + c0 * (2 ln 2) * y + W1 * ((ln 2) * (y - log2(y))^2 + 2y + 0.4)` of
   its start, under the same conditions and for every arrival schedule. An
   attack that funds the later root waves more heavily reaches about
