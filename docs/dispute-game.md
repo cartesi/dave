@@ -690,10 +690,13 @@ every wall-clock budget by the same factor with no on-chain or node signal,
 halving `C`, `G` and `T` at six-second slots, so such a change is a trigger
 for a new deployment generation (build-system.md).
 
-- OP Stack chains (OP and Base, mainnet and Sepolia) register their 2 s L2
-  block, which `block.number` counts, so the conversion is exact while that
-  block time holds. Deployed budgets are block counts: a network upgrade that
-  shortened the block time would shorten every wall-clock budget. Finality
+- OP Mainnet and OP Sepolia register their 2 s L2 block, and Base and Base
+  Sepolia their 200 ms one, which `block.number` counts, so the conversion is
+  exact while that block time holds. Deployed budgets are block counts, so a
+  network upgrade that shortens the block time shortens every wall-clock
+  budget already deployed. Base's Denim upgrade did, from 2 s to 200 ms
+  (mainnet on 2026-11-05): a table deployed there under the 2 s registration
+  runs a 30 s `G` and a 12 minute `T` until it is redeployed. Finality
   against `T`, fee conformance and sequencer censorship are not validated. A
   sequencer that censors and leaves only forced inclusion, hours per
   transaction, consumes `C` at that rate: on the canonical root-to-leaf path
