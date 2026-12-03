@@ -9,6 +9,14 @@
   tournaments from, readable before a pair exists, so a deployer can check
   the parameter table before sending `newDaveApp`. An added view; the
   factory's deterministic address moves.
+- Base and Base Sepolia (chains 8453 and 84532) are registered at 200 ms
+  blocks instead of 2 s, their block time since Base's Denim upgrade
+  (mainnet on 2026-11-05). `block.number` counts those blocks, so a table
+  deployed there from an earlier release runs every clock at a tenth of its
+  wall time, 30 seconds to land an action and 12 minutes to build a
+  commitment, and has to be redeployed from this release. The parameters
+  provider, and every contract deployed from it, moves address on those two
+  chains. Both stay experimental.
 - Chain 13370 (Cannon's) is no longer registered: nothing deploys there.
 - The devnet (chain 31337) is modeled at 1 s blocks instead of 12 s. A
   devnet has no block time of its own, and local chains mine about a block

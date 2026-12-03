@@ -122,7 +122,9 @@ contract DeploymentScript is BaseDeploymentScript {
     /// `block.number` counts, which on OP Stack chains is the L2 block and on
     /// Arbitrum chains the parent chain's block, so Arbitrum One and Sepolia
     /// take Ethereum's and Sepolia's 12 s (and their addresses); the node does
-    /// not start there. Fee: refunds price execution gas only (a `gasleft`
+    /// not start there. Base's L2 block is 200 ms since its Denim upgrade,
+    /// 2 s before: an entry is a fact about its chain, to check again when
+    /// the chain upgrades. Fee: refunds price execution gas only (a `gasleft`
     /// delta plus intrinsic and calldata units, at a capped gas price), so an
     /// L2's parent-chain data fee is not refunded.
     /// A devnet has no block time of its own: whoever runs it picks the
@@ -133,10 +135,10 @@ contract DeploymentScript is BaseDeploymentScript {
     function _registerChains() internal {
         _registerChain(1, ChainKind.MAINNET, Milliseconds.wrap(12000));
         _registerChain(10, ChainKind.MAINNET, Milliseconds.wrap(2000));
-        _registerChain(8453, ChainKind.MAINNET, Milliseconds.wrap(2000));
+        _registerChain(8453, ChainKind.MAINNET, Milliseconds.wrap(200));
         _registerChain(31337, ChainKind.DEVNET, Milliseconds.wrap(1000));
         _registerChain(42161, ChainKind.MAINNET, Milliseconds.wrap(12000));
-        _registerChain(84532, ChainKind.TESTNET, Milliseconds.wrap(2000));
+        _registerChain(84532, ChainKind.TESTNET, Milliseconds.wrap(200));
         _registerChain(421614, ChainKind.TESTNET, Milliseconds.wrap(12000));
         _registerChain(11155111, ChainKind.TESTNET, Milliseconds.wrap(12000));
         _registerChain(11155420, ChainKind.TESTNET, Milliseconds.wrap(2000));

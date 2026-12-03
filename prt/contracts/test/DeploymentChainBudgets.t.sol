@@ -24,12 +24,13 @@ import {ScriptProviderArguments} from "test/fixtures/ScriptProviderArguments.sol
 /// and 5.
 ///
 /// Question 5: every registered chain's canonical rows, built from the
-/// script's own constructor arguments, convert without rounding (12 s, 2 s
-/// and the devnet's 1 s divide 5 min, 120 min, 8 h and 1 week), every level
-/// repeats the same G and T, and `maxAllowance - blocks(C) - 2G` (the root
-/// join and the in-flight reserve) is exactly one `T + 2G`, the sum
-/// winInnerTournament refills. test/Deployment.t.sol pins the 12 s rows and
-/// the devnet's; the 2 s OP Stack rows are pinned here.
+/// script's own constructor arguments, convert without rounding (12 s, 2 s,
+/// Base's 200 ms and the devnet's 1 s divide 5 min, 120 min, 8 h and
+/// 1 week), every level repeats the same G and T, and
+/// `maxAllowance - blocks(C) - 2G` (the root join and the in-flight
+/// reserve) is exactly one `T + 2G`, the sum winInnerTournament refills.
+/// test/Deployment.t.sol pins the 12 s rows and the devnet's; the 2 s OP
+/// rows and Base's 200 ms rows are pinned here.
 ///
 /// Question 3: clocks read `block.number` only. A deployed table keeps its
 /// block counts across a slot-time fork, so halving Ethereum's slot to 6 s
@@ -70,10 +71,10 @@ contract DeploymentChainBudgetsTest is Test {
     function _rows() internal pure returns (Row[9] memory r) {
         r[0] = Row(1, 12_000, 1 weeks, 25, 600, 51_100);
         r[1] = Row(10, 2_000, 1 weeks, 150, 3_600, 306_600);
-        r[2] = Row(8453, 2_000, 1 weeks, 150, 3_600, 306_600);
+        r[2] = Row(8453, 200, 1 weeks, 1_500, 36_000, 3_066_000);
         r[3] = Row(31337, 1_000, 0, 300, 7_200, 8_400);
         r[4] = Row(42161, 12_000, 1 weeks, 25, 600, 51_100);
-        r[5] = Row(84532, 2_000, 8 hours, 150, 3_600, 18_600);
+        r[5] = Row(84532, 200, 8 hours, 1_500, 36_000, 186_000);
         r[6] = Row(421614, 12_000, 8 hours, 25, 600, 3_100);
         r[7] = Row(11155111, 12_000, 8 hours, 25, 600, 3_100);
         r[8] = Row(11155420, 2_000, 8 hours, 150, 3_600, 18_600);
