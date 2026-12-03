@@ -25,7 +25,7 @@ import {ScriptProviderArguments} from "test/fixtures/ScriptProviderArguments.sol
 ///
 /// Question 5: every registered chain's canonical rows, built from the
 /// script's own constructor arguments, convert without rounding (12 s, 2 s
-/// and the devnets' 1 s divide 5 min, 120 min, 8 h and 1 week), every level
+/// and the devnet's 1 s divide 5 min, 120 min, 8 h and 1 week), every level
 /// repeats the same G and T, and `maxAllowance - blocks(C) - 2G` (the root
 /// join and the in-flight reserve) is exactly one `T + 2G`, the sum
 /// winInnerTournament refills. test/Deployment.t.sol pins the 12 s rows and
@@ -67,21 +67,20 @@ contract DeploymentChainBudgetsTest is Test {
         require(address(provider) != address(0), "provider deployment failed");
     }
 
-    function _rows() internal pure returns (Row[10] memory r) {
+    function _rows() internal pure returns (Row[9] memory r) {
         r[0] = Row(1, 12_000, 1 weeks, 25, 600, 51_100);
         r[1] = Row(10, 2_000, 1 weeks, 150, 3_600, 306_600);
         r[2] = Row(8453, 2_000, 1 weeks, 150, 3_600, 306_600);
-        r[3] = Row(13370, 1_000, 0, 300, 7_200, 8_400);
-        r[4] = Row(31337, 1_000, 0, 300, 7_200, 8_400);
-        r[5] = Row(42161, 12_000, 1 weeks, 25, 600, 51_100);
-        r[6] = Row(84532, 2_000, 8 hours, 150, 3_600, 18_600);
-        r[7] = Row(421614, 12_000, 8 hours, 25, 600, 3_100);
-        r[8] = Row(11155111, 12_000, 8 hours, 25, 600, 3_100);
-        r[9] = Row(11155420, 2_000, 8 hours, 150, 3_600, 18_600);
+        r[3] = Row(31337, 1_000, 0, 300, 7_200, 8_400);
+        r[4] = Row(42161, 12_000, 1 weeks, 25, 600, 51_100);
+        r[5] = Row(84532, 2_000, 8 hours, 150, 3_600, 18_600);
+        r[6] = Row(421614, 12_000, 8 hours, 25, 600, 3_100);
+        r[7] = Row(11155111, 12_000, 8 hours, 25, 600, 3_100);
+        r[8] = Row(11155420, 2_000, 8 hours, 150, 3_600, 18_600);
     }
 
     function testTraceRegisteredRowsConvertExactly() public {
-        Row[10] memory rows = _rows();
+        Row[9] memory rows = _rows();
         for (uint256 i; i < rows.length; ++i) {
             Row memory e = rows[i];
             ITournamentParametersProvider provider = _deployProvider(e.chainId);

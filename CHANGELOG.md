@@ -9,9 +9,10 @@
   tournaments from, readable before a pair exists, so a deployer can check
   the parameter table before sending `newDaveApp`. An added view; the
   factory's deterministic address moves.
-- Devnets (chains 31337 and 13370) are modeled at 1 s blocks instead of
-  12 s. A devnet has no block time of its own, and local chains mine about
-  a block per second or on demand. On the release's `-anvil-` asset an
+- Chain 13370 (Cannon's) is no longer registered: nothing deploys there.
+- The devnet (chain 31337) is modeled at 1 s blocks instead of 12 s. A
+  devnet has no block time of its own, and local chains mine about a block
+  per second or on demand. On the release's `-anvil-` asset an
   action now has 300 blocks to land and a leaf commitment 7,200 blocks to
   be built, and an epoch settles no sooner than 8,400 blocks after it
   seals: at a block per second, the wall-clock budgets of every other
