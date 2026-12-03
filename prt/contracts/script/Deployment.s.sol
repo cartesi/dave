@@ -134,7 +134,6 @@ contract DeploymentScript is BaseDeploymentScript {
         _registerChain(1, ChainKind.MAINNET, Milliseconds.wrap(12000));
         _registerChain(10, ChainKind.MAINNET, Milliseconds.wrap(2000));
         _registerChain(8453, ChainKind.MAINNET, Milliseconds.wrap(2000));
-        _registerChain(13370, ChainKind.DEVNET, Milliseconds.wrap(1000));
         _registerChain(31337, ChainKind.DEVNET, Milliseconds.wrap(1000));
         _registerChain(42161, ChainKind.MAINNET, Milliseconds.wrap(12000));
         _registerChain(84532, ChainKind.TESTNET, Milliseconds.wrap(2000));
