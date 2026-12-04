@@ -188,15 +188,19 @@ the blast radius - treat it as the interface and keep it thin.
 The same file owns the process lifecycle: `Dave:kill(signal)` (SIGKILL
 by default), `Dave:stop()`, which sends SIGTERM and requires the node to
 exit 0 within seconds, and `Dave:respawn()`, which relaunches over the
-surviving state and appends to the same instance-specific node log.
+surviving state and appends to the same instance-specific node log. A stop
+first waits for the process to log that it listens for stop signals: during
+startup a SIGTERM takes the default action, which is correct and is not an
+exit 0. A kill does not wait, so startup crashes stay in the draw.
 `Dave:wait_log(pattern, offset)` blocks until the log matches;
 `Dave:find_log(pattern, offset)` is the non-blocking probe for use inside the
 sybil drive loop. Kill points are
 protocol events, not sleeps, so the patterns scenarios rely on are a
 stable-marker contract between the node's logging and the harness.
-The contract today (a change to this line must update the scenario that
-kills on it): `processing input <epoch>:<index>` (machine-runner):
-kill_catchup_batched. The other targeted kills moved below e2e: at the join,
+The contract today (a change to a line must update what waits on it):
+`processing input <epoch>:<index>` (machine-runner): kill_catchup_batched;
+`Listening for stop signals` (`run`): `Dave:stop`. The other targeted kills
+moved below e2e: at the join,
 mid-bisection and around acceptance to the node's in-crate harness
 (`restart_after_*`), which restarts the workers deterministically instead of
 signalling, and mid-build to `restarted_source_resumes_a_half_built_level`
