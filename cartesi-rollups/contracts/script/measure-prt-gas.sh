@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Reproduce every retained PRT refund-gas measurement and its environment: the
-# Tournament-only witnesses in prt/contracts, then the full-stack leaf proofs
-# here. The pins live in this file; the dependency digest covers both
-# projects' trees, so it runs from this directory with these find arguments.
+# Tournament-only and leaf-proof witnesses in prt/contracts, then the leaf
+# proofs through the InputBox and DaveConsensus here. The pins live in this
+# file; the dependency digest covers both projects' trees, so it runs from
+# this directory with these find arguments.
 set -euo pipefail
 
 readonly EXPECTED_FOUNDRY_VERSION="1.5.1-v1.5.1"
@@ -139,5 +140,5 @@ sha256sum foundry.toml soldeer.lock \
 git submodule status --recursive
 
 (cd "$prt_dir" && forge test --force --threads 1 --color never \
-    --match-path "test/gas/TournamentGas.t.sol" -vv)
+    --match-path "test/gas/*" --ffi -vv)
 "$script_dir/test-prt-leaf-gas.sh" --force --color never -vv
