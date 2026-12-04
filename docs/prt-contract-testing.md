@@ -283,6 +283,10 @@ delivery and the rejection. For those eight the vector states the rule the
 adapter is held to, on the module's primitives, and the CLI is not their
 oracle.
 
+`EmulatorConstantsFfiTest` holds every generated constant of the pinned step
+library to the installed emulator, so a pair of versions that do not
+describe the same machine fails by name.
+
 The Rust node's own witness bytes are pinned on its side by
 `node_witness_vectors_hold`
 (`cartesi-rollups/node/tests/engine_machine.rs`): window openings with and
