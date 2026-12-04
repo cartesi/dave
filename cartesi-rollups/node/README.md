@@ -164,9 +164,9 @@ file locks. The lock does not cover the signer: nodes on different
 directories must still not share a key.
 
 Stop the node with SIGTERM or SIGINT: once it is running it exits at once
-(status 0), as after a crash (a signal during startup takes the default
-action), and a restart resumes where the store left off and refetches the
-live tournaments' logs. Upgrade or rebuild the data directory between
+(status 0), as after a crash (a signal during startup, before the log line
+`Listening for stop signals`, takes the default action), and a restart
+resumes where the store left off and refetches the live tournaments' logs. Upgrade or rebuild the data directory between
 disputes: a fresh directory rebuilds every engaged level's commitment on the
 dispute clock.
 
