@@ -20,9 +20,9 @@ just prt-contracts::coverage
 just rollups-contracts::test
 ```
 
-The state-transition suites require FFI, the emulator (its `cartesi-machine`
-executable and its `cartesi` Lua module) and the yield machine image
-(`just programs::build-programs`):
+The state-transition suites and the leaf-proof gas witnesses require FFI, the
+emulator (its `cartesi-machine` executable and its `cartesi` Lua module) and
+the yield machine image (`just programs::build-programs`):
 
 ```bash
 just prt-contracts::test-stf
@@ -30,8 +30,10 @@ just prt-contracts::test-stf-fuzzy
 ```
 
 `just prt-contracts::test-all` combines the dispute and state-transition gates.
-`just test-prt-gas` runs both the Tournament-only witnesses and the serialized
-full-stack FFI leaf-proof matrix, and CI runs it in the `prt-contracts` job.
+`just prt-contracts::test-gas` runs the Tournament-only witnesses and the
+leaf-proof witnesses. `just test-prt-gas` adds the consensus contracts'
+earlier leaf suite while they are in this repository, and CI runs it in the
+`prt-contracts` job.
 The witnesses are one-sided: a pass means
 every allocation still covers its witnesses. Moving a constant has stricter
 toolchain and clean-tree requirements; follow
@@ -52,11 +54,14 @@ exclude the `*FfiTest` contracts deliberately.
 | `test/properties/` | Match parity, lifecycle, recursion, population, delay, and event-view agreement properties |
 | `test/step/` and FFI suites | Proof generators on the emulator's CLI and Lua module, and the suites that replay their proofs |
 
-The full-stack leaf-proof gas fixture lives under
-`cartesi-rollups/contracts/test/gas/`, where it can compose the production
-InputBox, DaveConsensus provider, Cartesi state transition, and PRT Tournament.
-Its height-one, position-one commitments are coordinate coherent and inject
-only the geometry needed by the measured entry point.
+The leaf-proof gas fixture (`test/gas/LeafTournamentGasFixture.sol`) composes
+the PRT Tournament and the Cartesi state transition with proofs the emulator
+logs and with `ReferenceProvider` (`test/fixtures/`), a data provider whose
+call costs the allowance the leaf allocation was selected for. Its height-one,
+position-one commitments are coordinate coherent and inject only the geometry
+needed by the measured entry point. The provider a deployment uses is held to
+that allowance by the project that owns it
+([`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md)).
 
 Characterization is a historical behavior fossil, not the preferred semantic
 oracle.

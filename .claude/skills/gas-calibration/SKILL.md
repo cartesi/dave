@@ -14,8 +14,8 @@ Non-negotiables:
   failing witness is what moves a constant. Never calibrate under coverage
   instrumentation.
 - The accepted gate is `just measure-prt-gas` under the pinned release
-  environment the runbook describes. It combines the PRT Tournament-only
-  matrix with the serialized full-stack FFI leaf-proof matrix.
+  environment the runbook describes. It runs the Tournament-only matrix and
+  the leaf-proof matrix.
 - Witness validation (fast, no re-measurement): `just test-prt-gas`.
 - Trace any allocation change through `Bond.sol` into bonds and
   deployment artifacts; the runbook shows how.

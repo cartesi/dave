@@ -27,7 +27,8 @@ Paths in this table are relative to the repository root.
 | Production action allocations | `prt/contracts/src/tournament/libs/Gas.sol` |
 | Price policy, role-specific terminal maxima, and bond formula | `prt/contracts/src/tournament/libs/Bond.sol` |
 | Retained Tournament-only witnesses | `prt/contracts/test/gas/TournamentGas.t.sol` |
-| Full-stack leaf-proof witnesses | `cartesi-rollups/contracts/test/gas/PrtLeafProofGasFfi.t.sol` |
+| Leaf-proof witnesses | `prt/contracts/test/gas/LeafProofGasFfi.t.sol` |
+| Leaf-proof envelope and reference provider | `prt/contracts/test/fixtures/ReferenceProvider.sol` |
 | Reserve algebra and population properties | `prt/contracts/test/accounting/RefundReserve.t.sol` |
 | Exact refund formula and cap boundaries | `prt/contracts/test/accounting/RefundFormula.t.sol` |
 | Callback and per-clone lock behavior | `prt/contracts/test/accounting/RefundCallbacks.t.sol` |
@@ -36,10 +37,19 @@ Paths in this table are relative to the repository root.
 
 The gas tests observe the production `PartialBondRefund` event; they do not add
 instrumentation to `Tournament`. Formula and callback tests establish payment
-semantics separately and are not substitutes for production gas witnesses. The
-leaf-proof suite lives in the Rollups contracts project so it can use the real
-`InputBox`, `DaveConsensus` provider, Cartesi state transition, and Tournament
-without adding an upward dependency from PRT.
+semantics separately and are not substitutes for production gas witnesses.
+
+A leaf proof is PRT's work plus one call to a data provider that PRT does not
+own. The leaf-proof suite measures the first through the real Tournament and
+Cartesi state transition, on proofs the emulator logs, and stands a reference
+provider in for the second, whose call costs a stated allowance. The project
+that owns a provider holds it to that allowance in its own tests
+([Leaf proofs and the data provider](#leaf-proofs-and-the-data-provider)).
+
+While the consensus contracts are in this repository, their earlier leaf
+suite (`cartesi-rollups/contracts/test/gas/`), which runs the same witnesses
+through the InputBox and `DaveConsensus`, also runs under `just test-prt-gas`
+and `just measure-prt-gas`.
 
 ## What is measured
 
@@ -152,7 +162,8 @@ Before choosing a ceiling, record:
 3. expensive storage states, including first writes, nonzero clears, winner
    orientation, dangling re-pairing, and nested calls;
 4. maximum Merkle proof lengths;
-5. state-transition and input proof classes, representations, and size bounds;
+5. state-transition and input proof classes, representations, and size bounds,
+   and what the data provider's call may cost;
 6. production counters and callback behavior included in deployed code; and
 7. the target chain's active per-transaction gas-limit cap and observed block
    gas limit.
@@ -182,7 +193,7 @@ The retained suite must cover at least:
 | `SEAL_INNER_MATCH_AND_CREATE_INNER_TOURNAMENT` | Charged nonzero-position seal with maximum proof and real child clone |
 | `WIN_INNER_TOURNAMENT` | Both parent winners; resolved and single-claim children; final legal carryover block; dangling re-pairing; a winner left dangling |
 | `ELIMINATE_INNER_TOURNAMENT` | Expired resolved winner, expired single claimant, and no-winner child |
-| `WIN_LEAF_MATCH` reference subsidy | Full Tournament entry point through the production provider and state transition; ordinary, reset, rejected-input revert, in-range input boundaries, out-of-range fixpoint, both expensive winner orientations, nonzero position, dangling re-pairing, and a winner left dangling |
+| `WIN_LEAF_MATCH` reference subsidy | Full Tournament entry point through the production state transition and the reference provider; ordinary, reset, rejected-input revert, in-range inputs up to the envelope's largest, out-of-range fixpoint, both expensive winner orientations, nonzero position, dangling re-pairing, and a winner left dangling |
 
 When a more expensive reachable shape appears, it becomes the selected maximum.
 Keep cheaper alternate branches as regressions when their storage or control
@@ -338,28 +349,55 @@ Repeat the complete procedure after changes to:
 - production counters, callbacks, locks, or the refund modifier;
 - supported geometry or Merkle proof lengths;
 - state-transition implementation or accepted proof encoding;
-- data-provider or InputBox representation and maximum size;
+- the leaf-proof envelope (the largest input or the provider allowance), or
+  a deployment's provider measuring above the allowance;
 - target-chain transaction or block gas limits and calldata repricing; or
 - the set of supported successful branches.
 
 A small diff is not an exemption: rerun `just test-prt-gas`. The one-sided
 witnesses decide whether a constant must move.
 
-## Leaf proofs and InputBox changes
+## Leaf proofs and the data provider
 
 `WIN_LEAF_MATCH` is configured as a provisional reference-path subsidy, not a
-finite proof-class ceiling. Its selected witness uses the largest canonical
-input currently reachable through the production InputBox, then executes the
-full `Tournament.winLeafMatch -> CartesiStateTransition -> DaveConsensus ->
-InputBox` path. This is compatible with the refund's role as a bounded aid to
-altruistic validation; it must be documented honestly.
+finite proof-class ceiling. It is selected for an envelope of two numbers,
+which `LeafProofEnvelope` states
+(`prt/contracts/test/fixtures/ReferenceProvider.sol`): the largest input
+(`INPUT_BYTES`), and what the data provider's call may cost its caller at it
+(`PROVIDER_GAS`). The selected witness runs `Tournament.winLeafMatch ->
+CartesiStateTransition -> ReferenceProvider` on the proof the emulator logs
+for an input of that size, and `ReferenceProvider` spends the allowance. This
+is compatible with the refund's role as a bounded aid to altruistic
+validation; it must be documented honestly.
 
-The retained full-stack matrix also covers ordinary uarch steps, resets,
-rejected-input reverts, small and representative in-range inputs, the
-out-of-range fixpoint, both expensive winner orientations, nonzero divergence,
-match deletion, and dangling re-pairing. It uses exact InputBox event bytes and
-pins the first payload above the maximum as rejected. FFI execution is serial
-because the machine snapshot helper is not safe for concurrent writers.
+`ReferenceProvider` stands for a provider's cost, not for its algorithm: it
+keeps each input's hash and Merkle root, binds the input by the hash, answers
+the root, and spends the allowance. Its own test holds its call's cost between
+the allowance and the allowance plus 1,000 units, so a witness that passes
+with it covers any provider whose call costs no more than the allowance.
+
+The envelope was chosen for the Cartesi Rollups contracts: 65,536 bytes is
+their input limit, and the allowance covers
+`DaveConsensus.provideMerkleRootOfInput` at the largest input their InputBox
+produces. The project that owns a provider keeps the test that holds it to
+the envelope: its largest input is at most `INPUT_BYTES`, and
+`LeafProofEnvelope.providerGas` at that input is at most `PROVIDER_GAS`. The
+measurement must find the provider, and what it reads, untouched in the
+transaction, as a leaf proof does: the function's NatSpec says how. When that
+test fails, or the envelope has to grow, the allowance moves here first and
+the witnesses run; an allocation moves only if one of them fails.
+
+As of the 2026-12-04 restatement the envelope adds no headroom to the one the
+allocation had. `DaveConsensus` measured 2,080,477 at 65,508 bytes against an
+allowance of 2,081,000, and the maximum witness's reviewed minimum measured
+5,535,593 against the allocation's 5,536,000. A compiler or dependency change
+on either side can use up either margin. Treat these as dated evidence.
+
+The retained matrix also covers ordinary uarch steps, resets, rejected-input
+reverts, small and representative in-range inputs, the out-of-range fixpoint,
+both expensive winner orientations, nonzero divergence, match deletion, and
+dangling re-pairing. A witness whose proof opens an input measures PRT's work
+at that input plus the whole allowance, whatever the input's size.
 
 Before claiming a comprehensive ceiling, retain full-entry-point witnesses for:
 
@@ -385,9 +423,10 @@ input position with no input rejects any supplied input bytes, so the proof's
 length is fixed. The remaining open proof and input classes prevent a universal
 finite ceiling claim; explicit size bounds may be a prerequisite.
 
-The current InputBox path stores a hash, then resubmits the encoded input during
-a dispute so the provider can authenticate and Merkleize it before the state
-transition consumes its root and logical length. A pre-Merkleized InputBox would
+The Cartesi Rollups InputBox stores a hash, and the encoded input is
+resubmitted during a dispute so the provider can authenticate and Merkleize it
+before the state transition consumes its root and logical length. That work
+is nearly all of the allowance. A pre-Merkleized InputBox would
 move that work to input submission and remove it from the dispute path. Its
 commitment must authenticate both the Merkle root and logical input length;
 zero padding can otherwise give different logical inputs the same root.
@@ -395,8 +434,9 @@ zero padding can otherwise give different logical inputs the same root.
 If pre-Merkleization enters scope:
 
 1. measure submission cost separately;
-2. replace the old input-boundary witnesses rather than mixing representations;
-3. rerun every full `winLeafMatch` witness;
+2. measure the provider's call again and restate the allowance rather than
+   mixing representations;
+3. rerun every `winLeafMatch` witness;
 4. recompute terminal allocations, reserves, and bonds;
 5. record proof length and byte composition, which the refund counts per
    byte; and

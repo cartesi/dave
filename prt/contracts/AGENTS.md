@@ -183,13 +183,14 @@ just prt-contracts::coverage
 just rollups-contracts::test
 ```
 
-State-transition tests require FFI, the emulator (its `cartesi-machine`
-executable and its `cartesi` Lua module) and the yield machine image
-(`just programs::build-programs`):
+State-transition tests and the leaf-proof gas witnesses require FFI, the
+emulator (its `cartesi-machine` executable and its `cartesi` Lua module) and
+the yield machine image (`just programs::build-programs`):
 
 ```bash
 just prt-contracts::test-stf
 just prt-contracts::test-stf-fuzzy
+just prt-contracts::test-gas
 ```
 
 Use `just prt-contracts::test-all` for the combined contract gate. Use
@@ -197,8 +198,11 @@ Use `just prt-contracts::test-all` for the combined contract gate. Use
 hide the real exit code.
 
 The gas-calibration gate for moving a constant is `just measure-prt-gas` under
-the pinned release environment described by the calibration runbook. It combines the PRT
-Tournament-only matrix with the serialized full-stack FFI leaf-proof matrix.
+the pinned release environment described by the calibration runbook. It runs
+the Tournament-only matrix and the leaf-proof matrix. A leaf proof is measured
+with a reference data provider whose call costs a stated allowance
+(`test/fixtures/ReferenceProvider.sol`); the provider a deployment uses is
+held to that allowance by the project that owns it.
 
 The ordinary fuzz count is pinned in `foundry.toml`. Record seeds and overrides
 for deeper campaigns. Coverage excludes suites whose semantics or measured gas

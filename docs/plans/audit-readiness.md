@@ -141,10 +141,10 @@ before the freeze.
    semantics, as between two release candidates of one emulator version.
 6. The leaf-proof gas witnesses in CI: done. `Gas.WIN_LEAF_MATCH =
    5,536,000` (`prt/contracts/src/tournament/libs/Gas.sol:35`), the largest
-   allocation, is witnessed only by the 13 full-stack FFI tests in
-   `cartesi-rollups/contracts/test/gas/PrtLeafProofGasFfi.t.sol` (the
-   maximum input measured 5,034,108), which `rollups-contracts::test`
-   excludes. The calldata refund calibration (cartesi/dave#287) and the
+   allocation, is witnessed only by the 13 FFI tests in
+   `prt/contracts/test/gas/LeafProofGasFfi.t.sol` (the maximum input
+   measured 5,034,630 with the provider allowance), which
+   `prt-contracts::test-disputes` excludes. The calldata refund calibration (cartesi/dave#287) and the
    events calibration (cartesi/dave#297) accepted them by manual runs; the
    `prt-contracts` CI job now runs `just test-prt-gas`, so a change that
    pushes a leaf proof past its allocation fails CI.
