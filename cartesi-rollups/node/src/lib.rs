@@ -59,6 +59,9 @@ pub async fn run(config: NodeConfig) -> Result<()> {
     // taking the signal's default action. Storage::initialize already
     // swept the staging leftovers a crash left behind.
     let mut stop_signals = StopSignals::listen().context("failed to listen for stop signals")?;
+    // From this line on a stop signal exits 0. The e2e harness waits for it
+    // before a SIGTERM whose status it checks (docs/test-harness.md).
+    info!("Listening for stop signals");
 
     // The machine runner is the blocking lane (machine execution +
     // SQLite): plain sync code on a blocking thread. The chain-facing

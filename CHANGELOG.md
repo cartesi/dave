@@ -39,7 +39,9 @@ below. Data directories from v3.0.0-beta.1 stay valid.
 
 - SIGTERM and SIGINT end the node at once with status 0, as a crash would;
   the workers are no longer drained, and a restart resumes as after any
-  crash. A stop timeout needs no room for a drain. A worker that fails ends
+  crash. A stop timeout needs no room for a drain. The node logs
+  `Listening for stop signals` from when this holds: a signal earlier,
+  during startup, takes the default action. A worker that fails ends
   the process at once with its own status, and the other workers are not
   drained either: in a restart loop that the runner or the reader causes,
   the node may send nothing until it is repaired, where one tick used to
