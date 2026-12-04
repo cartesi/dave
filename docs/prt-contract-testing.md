@@ -20,7 +20,8 @@ just prt-contracts::coverage
 just rollups-contracts::test
 ```
 
-The state-transition suites require FFI and the yield machine image
+The state-transition suites require FFI, the emulator (its `cartesi-machine`
+executable and its `cartesi` Lua module) and the yield machine image
 (`just programs::build-programs`):
 
 ```bash
@@ -49,7 +50,7 @@ exclude the `*FfiTest` contracts deliberately.
 | `test/fixtures/` | Injected geometry, small trees, independent models, and test-only transitions |
 | `test/gas/` | Retained production refund witnesses |
 | `test/properties/` | Match parity, lifecycle, recursion, population, delay, and event-view agreement properties |
-| `test/step/` and FFI suites | Solidity-step and external state-transition oracles |
+| `test/step/` and FFI suites | Proof generators on the emulator's CLI and Lua module, and the suites that replay their proofs |
 
 The full-stack leaf-proof gas fixture lives under
 `cartesi-rollups/contracts/test/gas/`, where it can compose the production
@@ -239,8 +240,8 @@ spans and contested states line up, not that either computation is correct.
 The state-transition suites separate cheap routing evidence from semantic
 oracles. Solidity-only tests exercise input and ordinary-step dispatch across
 the full 24-bit input, 48-bit mcycle, and 20-bit ucycle fields. Structured FFI
-fuzzing adds canonical closing proofs and all four transition shapes, generated
-with the v0.23 emulator and replayed through `CartesiStateTransition`.
+fuzzing adds canonical closing proofs and all four transition shapes, logged
+by the v0.23 emulator's CLI and replayed through `CartesiStateTransition`.
 
 The deterministic FFI matrix pins boundary-adjacent counters at the first and
 last uarch spans, input-window transitions, and the epoch tail. A tiny RV64
@@ -249,8 +250,7 @@ and mcycle overflow.
 Opening vectors cover both halt values and every terminal class; representative
 closing vectors establish reset without rejected-input substitution. Separate
 vectors own rejected-input restoration and uarch-cycle overflow. Pending-yield
-vectors, logged from a bare emulator so client terminal classification cannot
-shape them, own a manual yield that outranks halt and the input budget: an
+vectors own a manual yield that outranks halt and the input budget: an
 RX_ACCEPTED opening on the budget's last cycle (also at the maximum mcycle) or
 on a preset halted machine takes the input, unlike the idle opening, and an
 RX_REJECTED closing on the budget's last cycle still restores the revert root.
@@ -259,8 +259,32 @@ witness mutations cover exact DA header and payload boundaries, the CMIO-step
 and step-reset seams, before-root and provider-root binding, one representative
 byte in each composed primitive, and replay across adjacent transition shapes.
 
-Those vectors come from the Lua client and bare emulators. The Rust node's
-own witness bytes are pinned on its side by `node_witness_vectors_hold`
+Those vectors come from the emulator, with no second implementation of the
+epoch rules between it and the adapter. `test/step/cli_proofs.lua` asks its
+CLI (`cartesi-machine --log-state-transition`) for the transition at a
+position of an epoch on the yield image, and holds no rule of its own: the
+CLI decides which logs the position takes, and the script packs them.
+
+`test/step/constructed_proofs.lua` covers machines the CLI cannot build,
+since each needs a register set and the CLI has no option for that: the
+terminal guests, the yields on the input budget's last cycle, the halted
+machine with a pending yield, and the uarch at its last cycle without a
+halt. It logs them with the emulator's Lua module. For these the script
+itself says which logs a position takes (an opening is the delivery and a
+step, a closing a step and the reset); the module is the oracle for what
+each log holds and for the state after. Given a stored copy of the machine,
+the CLI logs seven of the fifteen byte for byte (the terminal closings and
+the accepted openings on the budget's last cycle). The other eight it
+cannot give: at an input opening on a terminal machine it logs no delivery,
+which the adapter requires; a halted machine with an accepted yield pending
+it does not deliver to, and the step does; it refuses a uarch that is not
+reset; and it runs an epoch whole, so the budget cannot be shrunk between a
+delivery and the rejection. For those eight the vector states the rule the
+adapter is held to, on the module's primitives, and the CLI is not their
+oracle.
+
+The Rust node's own witness bytes are pinned on its side by
+`node_witness_vectors_hold`
 (`cartesi-rollups/node/tests/engine_machine.rs`): window openings with and
 without an input, a second input's opening, a maximum-size input's opening, a
 plain ustep, a closing slot, and a rejected-input closing slot.

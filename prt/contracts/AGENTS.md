@@ -183,7 +183,8 @@ just prt-contracts::coverage
 just rollups-contracts::test
 ```
 
-State-transition tests require FFI and the yield machine image
+State-transition tests require FFI, the emulator (its `cartesi-machine`
+executable and its `cartesi` Lua module) and the yield machine image
 (`just programs::build-programs`):
 
 ```bash

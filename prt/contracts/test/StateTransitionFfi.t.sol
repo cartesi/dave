@@ -18,6 +18,7 @@ import {IDataProvider} from "src/IDataProvider.sol";
 import {CartesiStateTransition} from "src/state-transition/CartesiStateTransition.sol";
 
 import {Util} from "./Util.sol";
+import {StepProofs} from "./step/StepProofs.sol";
 
 contract Provider is IDataProvider {
     uint256 immutable LENGTH = 0;
@@ -95,7 +96,7 @@ contract FixedRootProvider is IDataProvider {
     }
 }
 
-contract StateTransitionFfiTest is Util {
+contract StateTransitionFfiTest is StepProofs {
     CartesiStateTransition immutable STATE_TRANSITION;
 
     uint64 constant LOG2_INPUT_WINDOW_SPAN =
@@ -116,58 +117,12 @@ contract StateTransitionFfiTest is Util {
         STATE_TRANSITION = Util.instantiateStateTransition();
     }
 
-    function runCmd(uint256 counter, uint256 inputs)
-        private
-        returns (bytes32, bytes32, bytes memory)
-    {
-        string[] memory cmd = new string[](4);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/proofs.lua";
-        cmd[2] = vm.toString(counter);
-        cmd[3] = vm.toString(inputs);
-
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        bytes memory res = vm.ffi(cmd);
-        return abi.decode(res, (bytes32, bytes32, bytes));
-    }
-
-    function runVectorCmd(string memory mode)
-        private
-        returns (uint256, bytes32, bytes32, bytes memory)
-    {
-        string[] memory cmd = new string[](3);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/proofs.lua";
-        cmd[2] = mode;
-
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        bytes memory res = vm.ffi(cmd);
-        return abi.decode(res, (uint256, bytes32, bytes32, bytes));
-    }
-
-    function runLayoutCmd(string memory mode)
-        private
-        returns (uint256, bytes32, bytes32, uint256, uint256, bytes memory)
-    {
-        string[] memory cmd = new string[](3);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/proofs.lua";
-        cmd[2] = mode;
-
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        bytes memory res = vm.ffi(cmd);
-        return
-            abi.decode(
-                res, (uint256, bytes32, bytes32, uint256, uint256, bytes)
-            );
-    }
-
     function assertStf(uint256 counter, uint256 numInputs) private {
         assertLt(counter, EPOCH_SPAN);
         IDataProvider provider = new Provider(numInputs);
 
         (bytes32 before, bytes32 next, bytes memory proof) =
-            runCmd(counter, numInputs);
+            cliProof(counter, numInputs);
 
         bytes32 result =
             STATE_TRANSITION.transitionState(before, counter, proof, provider);
@@ -329,7 +284,7 @@ contract StateTransitionFfiTest is Util {
             bytes32 before,
             bytes32 revertRoot,
             bytes memory proof
-        ) = runVectorCmd("first-input-rejection-closing");
+        ) = cliRejectionClosing();
         assertEq((counter + 1) & (UARCH_SPAN_TO_BARCH - 1), 0);
         assertNotEq(before, revertRoot);
 
@@ -346,7 +301,7 @@ contract StateTransitionFfiTest is Util {
             bytes32 before,
             bytes32 canonicalPost,
             bytes memory proof
-        ) = runVectorCmd("uarch-cycle-overflow-closing");
+        ) = constructedProof("uarch-cycle-overflow-closing");
         assertEq(counter + 1, UARCH_SPAN_TO_BARCH);
         assertNotEq(before, canonicalPost);
 
@@ -361,13 +316,13 @@ contract StateTransitionFfiTest is Util {
     // takes the next input: SendCmioResponse checks only the yield.
     function testTransitionAcceptedYieldOnLastBudgetCycleTakesInput() public {
         (uint256 counter, bytes32 before, bytes32 fed, bytes memory proof) =
-            runVectorCmd("budget-seam-accepted-opening");
+            constructedProof("budget-seam-accepted-opening");
         (
             uint256 idleCounter,
             bytes32 idleBefore,
             bytes32 idle,
             bytes memory idleProof
-        ) = runVectorCmd("budget-seam-accepted-opening-without-input");
+        ) = constructedProof("budget-seam-accepted-opening-without-input");
         assertEq(counter, 0);
         assertEq(idleCounter, 0);
         assertEq(before, idleBefore);
@@ -389,7 +344,7 @@ contract StateTransitionFfiTest is Util {
 
     function testTransitionAcceptedYieldAtMaximumMcycleTakesInput() public {
         (uint256 counter, bytes32 before, bytes32 fed, bytes memory proof) =
-            runVectorCmd("budget-seam-accepted-opening-saturated");
+            constructedProof("budget-seam-accepted-opening-saturated");
         assertEq(counter, 0);
         assertNotEq(before, fed);
 
@@ -405,7 +360,7 @@ contract StateTransitionFfiTest is Util {
     // halted with an RX_ACCEPTED yield pending still takes the next input.
     function testTransitionAcceptedYieldOnHaltedMachineTakesInput() public {
         (uint256 counter, bytes32 before, bytes32 fed, bytes memory proof) =
-            runVectorCmd("halted-accepted-opening");
+            constructedProof("halted-accepted-opening");
         assertEq(counter, 0);
         assertNotEq(before, fed);
 
@@ -423,7 +378,7 @@ contract StateTransitionFfiTest is Util {
             bytes32 before,
             bytes32 revertRoot,
             bytes memory proof
-        ) = runVectorCmd("budget-seam-rejected-closing");
+        ) = constructedProof("budget-seam-rejected-closing");
         assertEq(counter, UARCH_SPAN_TO_BARCH - 1);
         assertNotEq(before, revertRoot);
 
@@ -485,7 +440,7 @@ contract StateTransitionFfiTest is Util {
         uint256 numInputs
     ) private {
         (uint256 counter, bytes32 before, bytes32 next, bytes memory proof) =
-            runVectorCmd(mode);
+            constructedProof(mode);
         assertEq(counter, expectedCounter);
         assertNotEq(before, next);
 
@@ -497,15 +452,14 @@ contract StateTransitionFfiTest is Util {
     }
 
     function testTransitionRealInputProofRejectsBoundaryTruncation() public {
+        uint256 counter = 0;
         (
-            uint256 counter,
             bytes32 before,
             bytes32 next,
             uint256 daEnd,
             uint256 cmioEnd,
             bytes memory proof
-        ) = runLayoutCmd("input-proof-layout");
-        assertEq(counter, 0);
+        ) = cliProofLayout(counter, 1);
         assertEq(daEnd, 40);
         assertLt(daEnd, cmioEnd);
         assertLt(cmioEnd, proof.length);
@@ -540,7 +494,7 @@ contract StateTransitionFfiTest is Util {
             uint256 stepEnd,
             uint256 resetEnd,
             bytes memory proof
-        ) = runLayoutCmd("uarch-cycle-overflow-closing-layout");
+        ) = constructedProofLayout("uarch-cycle-overflow-closing");
         assertEq(counter, UARCH_CYCLE_MASK);
         assertGt(stepEnd, 0);
         assertLt(stepEnd, resetEnd);
@@ -561,10 +515,10 @@ contract StateTransitionFfiTest is Util {
     }
 
     function testTransitionRealProofCannotReplayAcrossAdjacentShapes() public {
-        (bytes32 inputBefore,, bytes memory inputProof) = runCmd(0, 1);
-        (bytes32 plainBefore,, bytes memory plainProof) = runCmd(1, 0);
+        (bytes32 inputBefore,, bytes memory inputProof) = cliProof(0, 1);
+        (bytes32 plainBefore,, bytes memory plainProof) = cliProof(1, 0);
         (bytes32 closingBefore,, bytes memory closingProof) =
-            runCmd(UARCH_CYCLE_MASK, 0);
+            cliProof(UARCH_CYCLE_MASK, 0);
 
         assertTransitionReverts(inputBefore, 1, inputProof, new Provider(1));
         assertTransitionReverts(plainBefore, 0, plainProof, new Provider(0));
@@ -577,11 +531,11 @@ contract StateTransitionFfiTest is Util {
     }
 
     function testTransitionRealProofRejectsTrailingBytesAcrossShapes() public {
-        (bytes32 inputBefore,, bytes memory inputProof) = runCmd(0, 1);
-        (bytes32 absentBefore,, bytes memory absentProof) = runCmd(0, 0);
-        (bytes32 plainBefore,, bytes memory plainProof) = runCmd(1, 0);
+        (bytes32 inputBefore,, bytes memory inputProof) = cliProof(0, 1);
+        (bytes32 absentBefore,, bytes memory absentProof) = cliProof(0, 0);
+        (bytes32 plainBefore,, bytes memory plainProof) = cliProof(1, 0);
         (bytes32 closingBefore,, bytes memory closingProof) =
-            runCmd(UARCH_CYCLE_MASK, 0);
+            cliProof(UARCH_CYCLE_MASK, 0);
 
         assertTransitionReverts(
             inputBefore, 0, bytes.concat(inputProof, hex"00"), new Provider(1)
@@ -601,14 +555,14 @@ contract StateTransitionFfiTest is Util {
     }
 
     function testTransitionRealProofBindsBeforeState() public {
-        (bytes32 before,, bytes memory proof) = runCmd(1, 0);
+        (bytes32 before,, bytes memory proof) = cliProof(1, 0);
         bytes32 wrongBefore = before ^ bytes32(uint256(1));
 
         assertTransitionReverts(wrongBefore, 1, proof, new Provider(0));
     }
 
     function testTransitionInputProofBindsDataAvailabilityPayload() public {
-        (bytes32 before,, bytes memory proof) = runCmd(0, 1);
+        (bytes32 before,, bytes memory proof) = cliProof(0, 1);
         bytes memory corrupted = bytes.concat(proof);
         corrupted[8] = bytes1(uint8(corrupted[8]) ^ 1);
         IDataProvider provider = new Provider(1);
@@ -628,7 +582,7 @@ contract StateTransitionFfiTest is Util {
     }
 
     function testTransitionInputProofRejectsWrongNonzeroProviderRoot() public {
-        (bytes32 before, bytes32 next, bytes memory proof) = runCmd(0, 1);
+        (bytes32 before, bytes32 next, bytes memory proof) = cliProof(0, 1);
         bytes32 expectedRoot = keccak256(abi.encodePacked(bytes32(0)));
         bytes32 wrongRoot = expectedRoot ^ bytes32(uint256(1));
         assertNotEq(wrongRoot, bytes32(0));
@@ -646,21 +600,21 @@ contract StateTransitionFfiTest is Util {
     }
 
     function testTransitionRealProofRejectsPrimitiveByteMutations() public {
+        uint256 inputCounter = 0;
         (
-            uint256 inputCounter,
             bytes32 inputBefore,
             bytes32 inputNext,
             uint256 daEnd,
             uint256 cmioEnd,
             bytes memory inputProof
-        ) = runLayoutCmd("input-proof-layout");
+        ) = cliProofLayout(inputCounter, 1);
         (
             uint256 closingCounter,
             bytes32 closingBefore,
             bytes32 closingNext,
             uint256 stepEnd,,
             bytes memory closingProof
-        ) = runLayoutCmd("uarch-cycle-overflow-closing-layout");
+        ) = constructedProofLayout("uarch-cycle-overflow-closing");
 
         assertEq(
             STATE_TRANSITION.transitionState(

@@ -19,6 +19,7 @@ import {TournamentParameters} from "src/types/TournamentParameters.sol";
 import {Tree} from "src/types/Tree.sol";
 
 import {Util} from "./Util.sol";
+import {StepProofs} from "./step/StepProofs.sol";
 
 /// At most one epoch input, a single 32-byte Merkle leaf; every other index
 /// is absent and answers the zero root.
@@ -126,7 +127,7 @@ library SparseTree {
 /// in the canonical (height 38, even) and historical three-level (height 27,
 /// odd) leaf geometries, each sealed with the honest side as commitment one
 /// and as commitment two.
-contract TournamentStateTransitionExtremesFfiTest is Util {
+contract TournamentStateTransitionExtremesFfiTest is StepProofs {
     using Tree for Tree.Node;
     using Match for Match.Id;
     using SparseTree for SparseTree.T;
@@ -212,8 +213,8 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
         v.position = (uint256(1) << g.height) - 1;
         v.startCycle = (uint256(1) << LOG2_EPOCH) - (uint256(1) << g.height);
         assertEq(v.startCycle + v.position, LAST_COUNTER);
-        (v.initialHash,,) = _proofsLua(v.startCycle, 0);
-        (v.agree, v.next, v.proof) = _proofsLua(LAST_COUNTER, 0);
+        (v.initialHash,,) = cliProof(v.startCycle, 0);
+        (v.agree, v.next, v.proof) = cliProof(LAST_COUNTER, 0);
         // The agree leaf is the post-state of transition 2^92 - 2.
         _requirePostStateOf(LAST_COUNTER - 1, 0, v.agree);
         v.branch = Branch.CLOSING;
@@ -237,7 +238,7 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
         Vector memory v;
         v.name = "last opening, no input";
         v.startCycle = LAST_OPENING;
-        (v.agree, v.next, v.proof) = _proofsLua(LAST_OPENING, 0);
+        (v.agree, v.next, v.proof) = cliProof(LAST_OPENING, 0);
         v.initialHash = v.agree;
         _requirePostStateOf(LAST_OPENING - 1, 0, v.initialHash);
         // Absent input: the DA prefix is a zero length and nothing else.
@@ -268,12 +269,12 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
         v.inputIndex = LAST_INPUT_INDEX;
         v.inputWord = bytes32(LAST_INPUT_INDEX);
         (v.agree, v.next, v.proof) =
-            _sparseInputLua(LAST_OPENING, LAST_INPUT_INDEX);
+            cliSparseProof(LAST_OPENING, LAST_INPUT_INDEX);
         v.initialHash = v.agree;
         // The DA prefix carries the 32-byte input.
         assertEq(_readUint(v.proof, 0, 8), 32);
         assertEq(bytes32(_readUint(v.proof, 8, 32)), v.inputWord);
-        (, bytes32 idle,) = _proofsLua(LAST_OPENING, 0);
+        (, bytes32 idle,) = cliProof(LAST_OPENING, 0);
         assertNotEq(v.next, idle, "delivery must change the post-state");
         v.branch = Branch.OPENING;
         _runBothOrders(g, v);
@@ -299,7 +300,7 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
         v.name = "position zero, plain";
         v.startCycle = uint256(1) << g.height;
         v.inputPresent = true;
-        (v.agree, v.next, v.proof) = _proofsLua(v.startCycle, 1);
+        (v.agree, v.next, v.proof) = cliProof(v.startCycle, 1);
         v.initialHash = v.agree;
         _requirePostStateOf(v.startCycle - 1, 1, v.initialHash);
         assertNotEq(v.agree, v.next, "the machine is mid-input");
@@ -327,8 +328,8 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
         v.position = (uint256(1) << g.height) - 1;
         v.inputPresent = true;
         uint256 counter = v.startCycle + v.position;
-        (v.initialHash,,) = _proofsLua(v.startCycle, 1);
-        (v.agree, v.next, v.proof) = _proofsLua(counter, 1);
+        (v.initialHash,,) = cliProof(v.startCycle, 1);
+        (v.agree, v.next, v.proof) = cliProof(counter, 1);
         _requirePostStateOf(counter - 1, 1, v.agree);
         v.branch = Branch.CLOSING;
         _runBothOrders(g, v);
@@ -352,15 +353,14 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
         v.name = "rejection closing";
         v.inputPresent = true;
         uint256 counter;
-        (counter, v.agree, v.next, v.proof) =
-            _vectorLua("first-input-rejection-closing");
+        (counter, v.agree, v.next, v.proof) = cliRejectionClosing();
         v.startCycle = counter & ~((uint256(1) << g.height) - 1);
         v.position = counter - v.startCycle;
         assertLt(v.position, (uint256(1) << g.height) - 1, "interior");
-        (v.initialHash,,) = _proofsLua(v.startCycle, 1);
+        (v.initialHash,,) = cliProof(v.startCycle, 1);
         _requirePostStateOf(counter - 1, 1, v.agree);
         // The revert root is the template's: input 0 is rejected.
-        (bytes32 template,,) = _proofsLua(0, 0);
+        (bytes32 template,,) = cliProof(0, 0);
         assertEq(v.next, template);
         v.branch = Branch.CLOSING;
         _runBothOrders(g, v);
@@ -753,53 +753,15 @@ contract TournamentStateTransitionExtremesFfiTest is Util {
     }
 
     //
-    // Lua
+    // Proofs
     //
 
     /// The post-state of transition `counter` must be `state`.
     function _requirePostStateOf(uint256 counter, uint256 inputs, bytes32 state)
         private
     {
-        (, bytes32 next,) = _proofsLua(counter, inputs);
+        (, bytes32 next,) = cliProof(counter, inputs);
         assertEq(next, state, "post-state of the previous transition");
-    }
-
-    function _proofsLua(uint256 counter, uint256 inputs)
-        private
-        returns (bytes32, bytes32, bytes memory)
-    {
-        string[] memory cmd = new string[](4);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/proofs.lua";
-        cmd[2] = vm.toString(counter);
-        cmd[3] = vm.toString(inputs);
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        return abi.decode(vm.ffi(cmd), (bytes32, bytes32, bytes));
-    }
-
-    function _sparseInputLua(uint256 counter, uint256 index)
-        private
-        returns (bytes32, bytes32, bytes memory)
-    {
-        string[] memory cmd = new string[](4);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/extreme_proofs.lua";
-        cmd[2] = vm.toString(counter);
-        cmd[3] = vm.toString(index);
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        return abi.decode(vm.ffi(cmd), (bytes32, bytes32, bytes));
-    }
-
-    function _vectorLua(string memory mode)
-        private
-        returns (uint256, bytes32, bytes32, bytes memory)
-    {
-        string[] memory cmd = new string[](3);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/proofs.lua";
-        cmd[2] = mode;
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        return abi.decode(vm.ffi(cmd), (uint256, bytes32, bytes32, bytes));
     }
 
     function _readUint(bytes memory data, uint256 offset, uint256 size)

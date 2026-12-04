@@ -42,15 +42,15 @@ coverage:
         "(^|/)(test|script|dependencies)(/|$)|(^|/)src/state-transition(/|$)" \
       --report summary
 
-# --threads 1: the FFI machine-snapshot helper is not safe for
-# concurrent writers sharing one _machine_scratch cache.
+# replay proofs the emulator logs through the state-transition adapter
 test-stf:
     ../../script/machine-image-fingerprint.sh verify yield
-    forge test --match-contract ".*FfiTest" --no-match-test ".*Fuzzy" --ffi --threads 1
+    forge test --match-contract ".*FfiTest" --no-match-test ".*Fuzzy" --ffi
 
+# the fuzz cases of the same suites
 test-stf-fuzzy:
     ../../script/machine-image-fingerprint.sh verify yield
-    forge test --match-contract ".*FfiTest" --match-test ".*Fuzzy" --ffi --threads 1
+    forge test --match-contract ".*FfiTest" --match-test ".*Fuzzy" --ffi
 
 fmt:
     forge fmt

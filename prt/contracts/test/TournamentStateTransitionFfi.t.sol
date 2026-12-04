@@ -11,6 +11,7 @@ import {Machine} from "src/types/Machine.sol";
 import {Tree} from "src/types/Tree.sol";
 
 import {Util} from "./Util.sol";
+import {StepProofs} from "./step/StepProofs.sol";
 
 contract ExactInputProvider is IDataProvider {
     uint256 private immutable EXPECTED_INDEX;
@@ -42,7 +43,7 @@ contract ExactInputProvider is IDataProvider {
     }
 }
 
-contract TournamentStateTransitionFfiTest is Util {
+contract TournamentStateTransitionFfiTest is StepProofs {
     using Tree for Tree.Node;
 
     Machine.Hash private constant CORRECT_FINAL_STATE =
@@ -54,7 +55,7 @@ contract TournamentStateTransitionFfiTest is Util {
 
     function testLeafWinComposesRealStfWithGenericInputProvider() public {
         (bytes32 beforeState, bytes32 nextState, bytes memory stepProof) =
-            _inputOpeningVector();
+            cliProof(0, 1);
         bytes memory expectedInput = abi.encodePacked(bytes32(0));
         // The canonical index-zero fixture input is exactly one Merkle leaf.
         ExactInputProvider provider =
@@ -117,21 +118,6 @@ contract TournamentStateTransitionFfiTest is Util {
         );
         assertTrue(standing.hasCandidate);
         assertTrue(standing.candidate.eq(correctCommitment));
-    }
-
-    function _inputOpeningVector()
-        private
-        returns (bytes32 beforeState, bytes32 nextState, bytes memory proof)
-    {
-        string[] memory cmd = new string[](4);
-        cmd[0] = "lua";
-        cmd[1] = "test/step/proofs.lua";
-        cmd[2] = "0";
-        cmd[3] = "1";
-
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        bytes memory encoded = vm.ffi(cmd);
-        return abi.decode(encoded, (bytes32, bytes32, bytes));
     }
 
     function _join(
