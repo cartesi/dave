@@ -21,7 +21,8 @@ test-disputes:
 
 # validate every retained refund-gas witness against the configured allocations
 test-gas:
-    forge test --match-path "test/gas/TournamentGas.t.sol"
+    ../../script/machine-image-fingerprint.sh verify yield
+    forge test --match-path "test/gas/*" --ffi
 
 # The stateful invariants run in test-disputes. Their deterministic companion
 # traces map the same production lifecycle without slow IR instrumentation.
@@ -45,12 +46,14 @@ coverage:
 # replay proofs the emulator logs through the state-transition adapter
 test-stf:
     ../../script/machine-image-fingerprint.sh verify yield
-    forge test --match-contract ".*FfiTest" --no-match-test ".*Fuzzy" --ffi
+    forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \
+      --no-match-test ".*Fuzzy" --ffi
 
 # the fuzz cases of the same suites
 test-stf-fuzzy:
     ../../script/machine-image-fingerprint.sh verify yield
-    forge test --match-contract ".*FfiTest" --match-test ".*Fuzzy" --ffi
+    forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \
+      --match-test ".*Fuzzy" --ffi
 
 fmt:
     forge fmt
