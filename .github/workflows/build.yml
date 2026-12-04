@@ -186,6 +186,10 @@ jobs:
         run: |
           just clippy-rust-workspace
 
+      - name: Solidity license identifiers
+        run: |
+          just check-solidity-license
+
       - name: Lua lint
         run: |
           just lint-lua

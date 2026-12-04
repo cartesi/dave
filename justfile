@@ -134,6 +134,7 @@ bind-force:
 # everything fast: formatting, lints, bootstrap regressions, and unit tests
 check: \
     check-fmt \
+    check-solidity-license \
     lint-lua \
     test-build-tooling \
     test-lua-client \
@@ -158,6 +159,10 @@ check-fmt: check-fmt-rust-workspace
 lint-lua:
     luacheck prt/client-lua prt/measure_constants/measure.lua test/e2e \
       --exclude-files "**/dependencies/**"
+
+# check that every Solidity file declares the plain Apache-2.0 SPDX identifier
+check-solidity-license:
+    ./script/check-solidity-license.sh
 
 # focused tests for the build tooling shell code (receipts, checkers, prune)
 test-build-tooling:
