@@ -6,10 +6,13 @@ pragma solidity ^0.8.17;
 /// @notice Configured gas-unit allocations used to cap action refunds.
 /// @dev Reviewed allocations include the fixed unmetered allowance, the
 /// leaf-proof charge, measured modifier-body cost, and explicit headroom.
-/// `WIN_LEAF_MATCH` is a provisional subsidy selected from the maximum
-/// canonical InputBox reference witness, not a bound across all valid proofs
-/// or transitions. No allocation is a whole-transaction or receipt-exact gas
-/// bound. Work-price and payment policy live in `Bond`.
+/// `WIN_LEAF_MATCH` is a provisional subsidy for a leaf proof: this
+/// project's work plus an allowance for the data provider's call, selected
+/// at the input size and the allowance that `LeafProofEnvelope` states
+/// (`test/fixtures/ReferenceProvider.sol`). It is not a bound across all
+/// valid proofs, transitions, inputs or providers. No allocation is a
+/// whole-transaction or receipt-exact gas bound. Work-price and payment
+/// policy live in `Bond`.
 library Gas {
     /// @notice Fixed per-action allowance for work outside the gas snapshots.
     /// @dev This is policy, not measured transaction-intrinsic gas. A batch
