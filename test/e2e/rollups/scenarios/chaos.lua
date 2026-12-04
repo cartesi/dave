@@ -8,9 +8,10 @@ local env = require "test_env"
 -- SIGKILL in turn. To the node both are a crash: it ends at once,
 -- whatever its workers are doing, so WAL recovery and half-written state
 -- are the subject either way. SIGTERM must also exit 0 within seconds,
--- the one difference a supervisor sees. Process startup is the downtime -
--- the sybil keeps acting while the node boots. The honest claim must
--- still win the tournament and settle.
+-- the one difference a supervisor sees; it is sent once the node listens
+-- for it (Dave:stop), while a SIGKILL may land in startup. Process startup
+-- is the downtime - the sybil keeps acting while the node boots. The
+-- honest claim must still win the tournament and settle.
 
 local seed = tonumber(os.getenv("CHAOS_SEED")) or os.time()
 print(string.format("[chaos] seed = %d (rerun with CHAOS_SEED=%d)", seed, seed))

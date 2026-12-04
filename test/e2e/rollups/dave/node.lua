@@ -118,14 +118,29 @@ local function exited(pid)
     return not stat:find("%S") or stat:find("Z") ~= nil
 end
 
+-- The node's line that its stop-signal handlers exist (src/lib.rs).
+local LISTENING = "Listening for stop signals"
+
 -- A stop is a crash that exits 0: on SIGTERM the node ends at once,
 -- whatever its workers are doing, with status 0. Nothing else tests that
 -- at the process boundary, where it depends on main ending the process
 -- itself (src/main.rs). A node still alive after `limit` seconds fails the
 -- scenario here instead of hanging it in close().
+--
+-- During startup a SIGTERM takes the default action, which is correct and
+-- is not an exit 0, so the stop first waits for this process to say it
+-- listens. A node that dies in startup fails here.
 function Dave:stop(limit)
     limit = limit or 5
     local handle = assert(self._handle, "node is not running")
+    local listening, offset = nil, self._spawn_offset
+    while not listening do
+        listening, offset = self:find_log(LISTENING, offset)
+        if not listening then
+            assert(not exited(handle.pid), "the node exited before it listened for stop signals")
+            time.sleep_ms(50)
+        end
+    end
     print(string.format("[Dave] kill -15 %d", handle.pid))
     os.execute(string.format("kill -15 %d", handle.pid))
     local started = os.time()
@@ -145,6 +160,9 @@ end
 
 function Dave:respawn()
     assert(not self._handle, "node is already running")
+    -- Where this process's lines start in the appended log.
+    local log <close> = io.open(self.log_path, "r")
+    self._spawn_offset = log and log:seek("end") or 0
     self._handle = start_dave_node(table.unpack(self._spawn_args))
 end
 
