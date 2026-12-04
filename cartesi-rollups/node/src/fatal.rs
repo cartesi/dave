@@ -2,17 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0 (see LICENSE)
 
 //! Failures a restart cannot fix, and the exit status the process reports
-//! for each. The numbers follow the sequencer's exit-code contract: 0 a
-//! requested stop, 1 any other error (restart with backoff), 2 a usage error
-//! (clap), 30 terminal (do not restart: an operator must act), 40 rebuild the
-//! data directory.
+//! for each, numbered as in the sequencer's exit-code contract. The node
+//! README's operator notes state what each status means and the supervisor
+//! policy for it.
 //!
-//! A panic exits 101, Rust's own status, and asks for a restart with backoff
-//! and a page. It marks an invariant violation, which a restart cannot make
-//! worse (nothing is written before validation, and recovery is a replay)
-//! and may clear while a dispute clock runs; a deterministic one loops, and
-//! the page fires. The sequencer, whose diagnosed faults cannot heal, aborts
-//! there instead: the different status is a different meaning.
+//! A panic exits 101, Rust's own status, and is restarted. It marks an
+//! invariant violation, which a restart cannot make worse (nothing is
+//! written before validation, and recovery is a replay) and may clear while
+//! a dispute clock runs; a deterministic one loops, and the page fires. The
+//! sequencer, whose diagnosed faults cannot heal, aborts there instead: the
+//! different status is a different meaning.
 
 use std::fmt::Display;
 

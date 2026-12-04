@@ -58,28 +58,36 @@ The executable will appear at:
 Running the node requires an Ethereum JSON-RPC gateway and a funded wallet.
 Reads use `--blockchain-http-endpoint`, on the chain `--blockchain-id` names;
 neither has a default. Raw signed transactions use
-`--blockchain-http-submit-endpoint`, which defaults to the read endpoint and
-may instead name a private relay with revert protection: honest nodes that
-share a commitment race on every step, and without it each pays for its
-reverted copies of the steps another node landed first, as it does for an
-adversary's copies (up to about 3.76M gas for a leaf proof). A relay must:
+`--blockchain-http-submit-endpoint`, which defaults to the read endpoint. On
+Ethereum L1, point it at a private relay with revert protection, as cost
+protection. Without one the node stays correct, but each honest step that
+another transaction copies and lands first costs the node a reverted
+transaction (up to about 3.76M gas for a leaf proof): an adversary's copy, an
+honest node's that shares the commitment, or an opportunist's, since the
+refund pays whoever lands a step and its slack can make copying profitable
+on L1. The copy still makes the move, so this is a slow drain on the signer,
+not a loss of defense. A relay has a cost of its own: a transaction that can
+no longer succeed holds its nonce for the relay's hold, which delays the
+node's next action and, past the 5-minute response window, draws on the
+dispute's censorship budget. On an L2 without a public mempool, and on
+testnets, where no known relay includes, a relay is usually unnecessary. A
+relay must:
 
 1. not land reverting transactions;
 2. reach builders that cover most blocks;
-3. free a nonce it holds within 5 minutes, the response window: admit a
-   different transaction at that nonce, which the node's next tick sends, or
-   drop a held transaction that can no longer succeed. Each hold delays the
-   node's next action by the hold plus a polling interval and an inclusion,
-   so a hold near 5 minutes already draws on the dispute's censorship budget
-   (about 40 s at the default polling interval), and a relay with no bound on
-   the hold does not qualify;
+3. free a nonce it holds quickly, well within 5 minutes, the response
+   window: admit a different transaction at that nonce, which the node's next
+   tick sends, or drop a held transaction that can no longer succeed. Each
+   hold delays the node's next action by the hold plus a polling interval and
+   an inclusion, so a hold near 5 minutes already draws on the dispute's
+   censorship budget (about 40 s at the default polling interval), and a
+   relay with no bound on the hold does not qualify;
 4. answer `eth_chainId` with the node's chain: the node asks at every start
    and does not start (exit 1) while the relay does not answer.
 
 No relay has passed the qualification in
-[docs/runbooks/submit-relay.md](../../docs/runbooks/submit-relay.md) yet, so
-the node does not require one, though a production deployment should use
-one. What the candidates document, read 2026-10-15 and unmeasured until the
+[docs/runbooks/submit-relay.md](../../docs/runbooks/submit-relay.md) yet.
+What the candidates document, read 2026-10-15 and unmeasured until the
 runbook records results:
 
 - Flashbots Protect (settings guide, updated 2026-05-12): no reverts land by
@@ -102,8 +110,8 @@ chain (exit 30) or one that does not answer (exit 1, retried by the
 supervisor). An endpoint must omit `error` from a successful JSON-RPC
 response: alloy, like go-ethereum since v1.17.5, rejects `"error": null`, and
 the failure quotes the response. Without a separate submit endpoint, on any
-chain but anvil's, it warns once at startup that transactions go to the read
-endpoint's public pool. The signer must be exclusive to one node process
+chain but anvil's, it notes once at startup that honest calls copied first
+pay for their reverts. The signer must be exclusive to one node process
 because the node owns its nonce sequence. Each tick batches the applicable
 dispute or cleanup action, settlement step, and all available bond
 recoveries at consecutive nonces from the latest mined count. The next tick
@@ -146,27 +154,21 @@ refuses a deployment whose state transition disagrees with the linked Cartesi
 Machine library (its `CM_MARCHID` or pristine uarch hash), and a first start
 refuses an image whose uarch state is not that pristine uarch (custom uarch
 code, or an image built by another emulator) or whose hash tree is not
-Keccak-256. It also refuses an image with a file the node maps for writing
-(all but `config.json` and the data of the PMAs and read-only drives) that
-lacks the owner write bit: the copy the node seeds keeps each file's mode,
-so the seed and every advance batch would fail. Make such an image writable
-(`chmod -R u+w`).
+Keccak-256. The image's files must be owner-writable (`chmod -R u+w`): the
+copy the node seeds keeps each file's mode and opens it for writing, so a
+read-only image fails the first start (exit 30) with nothing seeded.
 
 One node process owns a data directory: startup locks its `node.lock` and
 refuses a directory another process holds, or one on a filesystem without
 file locks. The lock does not cover the signer: nodes on different
 directories must still not share a key.
 
-Stop the node with SIGTERM or SIGINT. Ingestion stops at once and machine
-execution before its next input or epoch roll, dropping an unfinished batch
-that a restart replays. A dispute tick in flight finishes, so a prepared
-action still goes out, while the dispute's machine work stops early and
-resumes after the restart. Give the stop timeout room for one input's
-execution and one tick's RPC calls; under three levels a dispute's leaf and
-middle commitment builds also run to completion. A second stop signal exits at
-once, as safely as SIGKILL. A restart refetches the live tournaments' logs.
-Upgrade or rebuild the data directory between disputes: a fresh directory
-rebuilds every engaged level's commitment on the dispute clock.
+Stop the node with SIGTERM or SIGINT: once it is running it exits at once
+(status 0), as after a crash (a signal during startup, before the log line
+`Listening for stop signals`, takes the default action), and a restart
+resumes where the store left off and refetches the live tournaments' logs. Upgrade or rebuild the data directory between
+disputes: a fresh directory rebuilds every engaged level's commitment on the
+dispute clock.
 
 Put `--data-dir` on XFS with reflinks (`reflink=1`, the mkfs.xfs default
 since xfsprogs 5.1; check with `xfs_info <mountpoint> | grep reflink=1`), on
@@ -193,8 +195,9 @@ XFS. Elsewhere:
   a reboot.
 
 Performance is the operator's to size. The node aims to add no work
-over the emulator's own (work-count tests guard the algorithms; a comparison
-against the emulator on the same host is a release measurement), and the Hero
+over the emulator's own (work-count tests guard the algorithms;
+`just measure-node-vs-emulator` compares it with the emulator on the same
+host, last run on emulator v0.22, docs/todo.md), and the Hero
 logs how long each action took from reading the chain through commitment
 builds and proving (`prepared ... in ...`), plus any slow tick that built
 without acting, for comparison with the deployed response and commitment
@@ -206,8 +209,8 @@ more than its estimate on Sepolia under Glamsterdam's state-gas pricing,
 110,161 before), and stops at the EIP-7825 cap of 16,777,216 when the
 estimate fits under it; the largest action, a maximum-input leaf proof,
 estimates about 5.1M (about 6.04M under Glamsterdam's calldata floor). A
-call that already reverts there is not sent. When
-estimation fails for another reason the node falls back to 15M. A transaction
+call whose estimate there fails, by a revert or otherwise, is not sent, and
+the next tick plans it again. A transaction
 the pool turns down on price is sent once more with its priority fee raised
 to its max fee, which displaces a pending transaction the base fee has
 outrun.
@@ -236,11 +239,13 @@ result. That holds while recoveries keep up: each leaf tournament that ends
 while the scan is failing, which the node logs on every tick, or while an
 earlier recovery is still unmined, leaves another leaf bond locked and another
 recovery for the batch. Under Glamsterdam the leaf proof's limit is about 9.06M
-and the floor about 3.34 ETH. A slot whose estimate fails other than by a
-revert reserves 15M, 3 ETH at that fee. Above the work-price cap an action's
+and the floor about 3.34 ETH. A join whose bond alone exceeds the balance
+fails its estimate and is not sent: it logs a warning each tick and an error
+once it has been planned for 5 minutes. Above the work-price cap an action's
 refund falls short of its cost, and a replaced transaction pays its whole max
-fee, so a long dispute during a fee spike draws the balance down: the per-tick
-error is the signal to top up. A sentry's claim follows the dispute's call in
+fee, so a long dispute during a fee spike draws the balance down, as do
+reverted copies without a relay (above): the per-tick error is the signal to
+top up. A sentry's claim follows the dispute's call in
 its batch and reserves about 0.73M gas at the max fee: a balance short by
 that much gets the claim refused and the dispute's call admitted. These are
 Ethereum L1 numbers from `Bond.sol`,
@@ -359,13 +364,15 @@ Options:
   it has lasted 5 minutes, the response window past which a late response
   draws on the dispute's censorship budget, so a transient blip never pages
   and a page means the node is losing clock.
-- Run the node under a supervisor that never stops restarting it and waits
-  well under 5 minutes between restarts. Startup exits 1 when an endpoint does
-  not answer, so a node that starts before its RPC (after a reboot) fails
-  fast, and a supervisor that gives up leaves it down while clocks run. With
-  systemd, the start limit belongs in `[Unit]` and the restart policy in
-  `[Service]`; the default start limit stops the unit for good after five
-  failed starts in 10 seconds:
+- Run the node under a supervisor with this policy: restart on exit 1 and
+  101 with backoff, well under 5 minutes between restarts, and never give
+  up; do not restart on 2, 30 or 40; page on 101, 30 and 40, on restart
+  loops and on every ERROR line. Exit 0 is a requested stop. Startup exits 1
+  when an endpoint does not answer, so a node that starts before its RPC
+  (after a reboot) fails fast, and a supervisor that gives up leaves it down
+  while clocks run. With systemd, the start limit belongs in `[Unit]` and
+  the restart policy in `[Service]`; the default start limit stops the unit
+  for good after five failed starts in 10 seconds:
 
   ```ini
   [Unit]
@@ -382,17 +389,18 @@ Options:
 
   Docker and Kubernetes restart any failure status (unless Kubernetes v1.35+
   restart rules filter it), so alert on a last exit of 30 or 40.
-- The exit status says why the node stopped: 0 a requested stop; 1 any other
-  error (restart); 2 a usage error; 30 terminal, when a flag, the seed image,
-  the deployment or the settled chain disagrees with the node, or the
-  application is foreclosed in finalized state and defense and bond recovery
-  are complete (do not restart: an operator must act); 40 the data directory
-  was built under another store format, commitment semantics, emulator,
-  consensus or tournament geometry (start a fresh one beside it, as above);
-  101 a panic (restart with backoff and page, since a loop means a bug or
-  corrupt local state). A 101 loop at a snapshot-root assert means corrupt
-  local state: rebuild the data directory beside it as for 40, never delete a
-  row or a snapshot directory alone, which a replay would adopt again. A
+- The exit status says why the node stopped (the bullet above says which to
+  restart and page): 0 a requested stop; 1 any other error; 2 a usage error;
+  30 terminal, when a flag, the seed image, the deployment or the settled
+  chain disagrees with the node, or the application is foreclosed in
+  finalized state and defense and bond recovery are complete (an operator
+  must act); 40 the data directory was built under another store format,
+  commitment semantics, emulator, consensus or tournament geometry (start a
+  fresh one beside it, as above); 101 a panic (a loop means a bug or corrupt
+  local state). A 101 loop at a snapshot-root assert, or a paged
+  error that a snapshot directory's files cannot be read, means corrupt local
+  state: rebuild the data directory beside it as for 40, never delete a row
+  or a snapshot directory alone, which a replay would adopt again. A
   single 101 at a first start, at the staged machine's root assert, means the
   seed image changed between its inspection and its clone: nothing was
   seeded, and the restart reads the image again. A death
@@ -406,7 +414,7 @@ Options:
   the densest 10,000 blocks since the deployment, which a catch-up holds at
   once: an out-of-memory kill there repeats on every restart.
 - Behind a relay, an error that a call has been planned for some minutes
-  without landing, naming a last verdict rather than a revert at latest,
+  without landing, naming a last verdict rather than a failed estimate,
   means the relay holds, drops or refuses its sends; the nonce it names is
   the stuck one (a nonce that advances each tick instead means the call mines
   without effect; [submit-relay.md](../../docs/runbooks/submit-relay.md) says
@@ -448,16 +456,19 @@ Options:
   CPUs on a 24-core host, QA measured the runner about 15 times slower on
   emulator v0.22, and that setting recovered it. The variable caps the
   machine's own thread setting (`concurrency.update_hash_tree` in its runtime
-  config), which the node leaves at its default and has no flag for.
+  config). The node has no flag for it and leaves it at its default, except
+  on the machines that hash after every step of a small-stride build, where
+  it sets one thread.
   Set `OMP_WAIT_POLICY=passive` there as well: on Linux the machine's idle
   hash-tree threads spin unless it is in the environment when the process
   starts. The machine's own CLI defaults it; the node's process does not.
-- Alert on every ERROR line, including an input that makes the application
-  terminal (paged after its batch commits; ask the guardian to foreclose), on
-  restart loops, on free space on the data directory's filesystem (the node
-  refuses a batch below 1 GiB, except the newest sealed epoch's, leaving that
-  space to it and its dispute), and on the signer's balance against the
-  funding floor above, which the node checks only when a batch is due.
+- Besides the supervisor policy's pages, alert on free space on the data
+  directory's filesystem (the node refuses a batch below 1 GiB, except the
+  newest sealed epoch's, leaving that space to it and its dispute) and on the
+  signer's balance against the funding floor above, which the node checks
+  only when a batch is due. The ERROR lines include an input that makes the
+  application terminal (paged after its batch commits; ask the guardian to
+  foreclose).
 - Keep `--data-dir` on XFS with `reflink=1` in production (above). An epoch
   keeps one snapshot per `--snapshot-gap-inputs` inputs until it completes (a
   batch with no accepted input shares its predecessor's), and about two
@@ -493,7 +504,7 @@ Options:
   chain is a sign that the node is up, which a node whose join is not the
   one on chain gives no other way. An error that `submitSentryClaim` has
   been planned for some minutes without landing means the vote is missing,
-  and the epoch then settles only after the claim staging period.
+  and this node's own acceptance of the epoch waits behind it.
 - Every epoch settles no sooner than its root tournament's allowance, plus
   the application's claim staging period unless every sentry agrees. With the
   canonical table that allowance is about one week and 140 minutes on
@@ -506,9 +517,9 @@ Options:
   or diverges from it; a sentry node claims its own state either way. After a
   divergent state settles, the node stops with exit 30 at the next epoch.
   Foreclosure never stops dispute moves or bond recovery. The node casts no
-  sentry claim while foreclosure is visible at the head it reads, and once
-  the dispute has a result it skips settlement there too. It exits 30 only
-  when recovery is complete and foreclosure is finalized.
+  sentry claim and plans no settlement while foreclosure is visible at the
+  head it reads. It exits 30 only when recovery is complete and foreclosure
+  is finalized.
   Restarting resumes that work, so do not stop a node with an active dispute.
   Between epochs it may join the next root and wait out its allowance before
   exiting; a fresh directory replays history first. A foreclosure racing

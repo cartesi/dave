@@ -48,14 +48,13 @@ coordinate system:
 `Structure::decompose` (`engine/structure.rs`) is the one decoder and authority
 for the field layout: input index =
 `meta >> 68`, big cycle = `(meta >> 20) & (2^48 - 1)`, ucycle =
-`meta & (2^20 - 1)`. (The prototype's shift/mask decoder survives as a
-differential oracle in `cartesi-rollups/node/tests/common/`.)
+`meta & (2^20 - 1)`.
 
 Primitive widths are referenced directly through
 `cartesi_machine::constants::rollup`, Lua's `cartesi.ROLLUP_LOG2_MAX_*`, or
-the generated Solidity `EmulatorConstants`. Dave-owned constants are derived
-quantities such as the input-window width, ruler width, and field masks. A
-width is `k`, a span is `2^k`, and a mask is `2^k - 1`; keep those concepts
+the generated Solidity `EmulatorConstants`. The node derives the input-window
+and ruler widths from them in `Structure` and defines no field masks. A width
+is `k`, a span is `2^k`, and a mask is `2^k - 1`; keep those concepts
 distinct when changing the coordinate code.
 
 `CartesiStateTransition` accepts only counters inside this 92-bit epoch span.
@@ -192,8 +191,7 @@ that is easy (reload a snapshot). On-chain it must be provable, which is
 the trick:
 
 - The emulator reserves a dedicated memory slot for the pre-input root hash
-  (`CM_AR_SHADOW_REVERT_ROOT_HASH_START`, re-exported as
-  `CHECKPOINT_ADDRESS` in `engine/constants.rs`).
+  (`CM_AR_SHADOW_REVERT_ROOT_HASH_START`).
 - At each input boundary, `send_cmio_response` receives the current root as
   an argument and records it in that slot as part of the same logged
   operation that delivers the input. There is no separate checkpoint write
@@ -293,9 +291,8 @@ the cold path; docs/dimensioning.md says which case (worst or
 average) each dimension takes and why.
 
 Two generation regimes exist off-chain (the sling ruler,
-`cartesi-rollups/node/src/engine/ruler.rs`; the prototype builder in
-`cartesi-rollups/node/tests/common/prototype.rs` implements the same split
-and survives as a differential test oracle):
+`cartesi-rollups/node/src/engine/ruler.rs`; the Lua client implements the
+same split):
 
 - Coarse sampling (`log2_stride >= 20`): run the big machine
   `stride / 2^20` big cycles at a time, one leaf per stop; when it reaches an
@@ -313,7 +310,7 @@ emulator's uarch collector (`cm_collect_uarch_cycle_root_hashes` bundled at
 stretch steps one captured span and repeats its root. The tree is the one
 stepping every span would build. It is built span by span over the bottom
 stratum of its stored fanout (256 spans, 1024 big cycles each at height 38),
-storing each span's row as it completes, so a stopped build keeps its
+storing each span's row as it completes, so a killed build keeps its
 finished spans and the next one resumes after them; those rows are ones a
 whole build stores anyway. Only such tall quartets use the collector, so
 only the two-level table's leaf level does, at its top two fanout strata
@@ -373,8 +370,10 @@ The same leaf sequence is computed independently by:
 Roles: Solidity (`CartesiStateTransition` over `machine/step`) is the
 authority for one transition. The release corpus is immutable conformance
 evidence; the release CLI replays it through the emulator's collectors, so it
-is not independent of the node's bulk path. The node's stepped path, the Lua
-client and the test-only prototype builder are the independent lineages.
+is not independent of the node's bulk path. The node's stepped path and the
+Lua client, which the end-to-end tests exercise, are the independent lineages;
+the toy spec (`engine/spec.rs`) checks the node's geometry against a literal
+oracle.
 The node's Merkle container is a port of the Lua client's builder, so the
 emulator's frontier, through the release corpus, is the independent check on
 how repeated runs fold into roots; that is one reason the node keeps its

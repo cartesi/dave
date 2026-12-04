@@ -35,16 +35,16 @@ This node requires a capped consensus. Earlier uncapped deployments are
 unsupported: the node stalls at the first seal past the span.
 The reader also splits full pending epochs at this boundary before their
 seals arrive, so eager execution cannot assign an unrepresentable input
-index to the open epoch. Every later seal is compared with the stored split:
-its number and lower bound with the previous seal's, and its upper bound
-with the inputs the node numbered into the epoch. A disagreement fails
-ingestion before anything is stored, and says whose it is. A gap in the seal
-numbers, or a seal whose inputs did not all arrive, is reported as incomplete
-logs from the provider. A seal that ends below the inputs already numbered,
-or spans more than 2^24 of them, names the capped-consensus requirement, and
-one that does not start at the previous seal's end names the contiguity
-requirement. The runner waits for a seal before rolling to the next epoch,
-and rolls only if the seal's bounds cover exactly the epoch's stored inputs.
+index to the open epoch. A seal must carry the next epoch number, and one
+that seals the epoch the reader is numbering must end where its inputs end;
+a disagreement fails ingestion before anything is stored, and its error
+names the causes it can have (logs missing from the provider, or a consensus
+with another cap). A seal over an eagerly split epoch matches that split by
+construction, since the consensus seals contiguous epochs at the node's own
+cap, so the reader does not compare them. The runner waits for a seal before
+rolling to the next epoch, and rolls only if the seal's bounds cover exactly
+the epoch's stored inputs, which keeps any mismatch loud before the node
+joins the epoch's dispute.
 The Lua client selects inputs directly from each sealed epoch's lower and
 upper bounds.
 
@@ -89,14 +89,14 @@ before debugging an unexpected revert on any settlement call. Deeper
 contract context: `cartesi-rollups/contracts/AGENTS.md`.
 
 Foreclosure never gates the node's dispute moves, cleanup or bond recovery.
-The node reads foreclosure at the Hero's head before it plans a sentry claim,
-and on every tick once the dispute has a result, and plans no claim, staging
-or acceptance while it is set. A reorg can restore settlement. When recovery
-is complete and foreclosure is also finalized, the node exits 30. A restart
-resumes defense and recovery, or exits on its first tick once nothing remains
-owed. Foreclosure is not settlement, so the epoch completion cursor does not
-advance. A foreclosure racing read and inclusion can still cost one
-transaction's gas.
+The node reads foreclosure at the Hero's head on a dispute tick that has a
+claim, staging or acceptance to send, and sends none while it is set. A reorg
+can restore settlement. When recovery is complete and foreclosure is also
+finalized, the node exits 30: complete recovery already means the dispute
+tree finished at a finalized head. A restart resumes defense and recovery,
+or exits on its first tick once nothing remains owed. Foreclosure is not
+settlement, so the epoch completion cursor does not advance. A foreclosure
+racing read and inclusion can still cost one transaction's gas.
 
 Between epochs the node may join the next root and wait out its allowance
 before it exits: an open commitment can still be paired by a late joiner.
@@ -278,14 +278,15 @@ could succeed and cannot be repaired by a later retry.
    reports a terminal result, such as a lost child), propose at most one
    garbage-collection intent (`hero/gc_planner.rs`). Match cleanup
    compares event schedules with the sampled latest block number; child
-   cleanup consumes the tournament standing overlay. Deeper work wins, and a
-   cleanup is selected only when that tick has no Hero response. Cleanup
-   plans eliminations only: the node never propagates a Sybil-versus-Sybil
-   child's winner, which may linger until its carryover window ends. That
-   window is the winner's remaining child clock, at most the child's
-   allowance `max(r1, r2)`, up to about one root allowance per nesting level
-   (the `T + 2G` refill applies only on propagation). It delays settlement,
-   not the correct commitment's survival.
+   cleanup consumes the tournament standing overlay. A subtree's cleanup goes
+   before its parent's own, since a deep deletion starts the windows its
+   ancestors wait on, and a cleanup is selected only when that tick has no
+   Hero response. Cleanup plans eliminations only: the node never propagates
+   a Sybil-versus-Sybil child's winner, which may linger until its carryover
+   window ends. That window is the winner's remaining child clock, at most
+   the child's allowance `max(r1, r2)`, up to about one root allowance per
+   nesting level (the `T + 2G` refill applies only on propagation). It delays
+   settlement, not the correct commitment's survival.
 4. A won inner tournament propagates to the parent match; losing the root
    tournament is reported (and should page a human: it means our
    commitment is wrong or we were censored beyond the protocol's bound).

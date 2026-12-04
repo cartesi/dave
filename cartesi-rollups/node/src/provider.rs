@@ -354,17 +354,11 @@ fn ensure_chain(served: u64, chain: NamedChain) -> Result<()> {
 /// pins one, the gas limit.
 pub type LaneRequest = (String, TransactionRequest);
 
-/// Gas limit when estimation fails for a reason other than a revert. It
-/// covers every action's measured cost (the largest, a maximum-input leaf
-/// proof, is about 5.1M) and stays below the EIP-7825 transaction cap.
-const FALLBACK_GAS_LIMIT: u64 = 15_000_000;
-
 /// EIP-7825's per-transaction gas cap. An Osaka pool admits nothing above
 /// it; under EIP-8037 (Glamsterdam) gas above it is valid but only funds a
 /// state-gas reservoir, which `gasleft()`, and so the refund meter, cannot
 /// see.
 const TX_GAS_CAP: u64 = 1 << 24;
-const _: () = assert!(FALLBACK_GAS_LIMIT <= TX_GAS_CAP);
 
 /// The least headroom over an estimate. It covers the pairing branch, the
 /// largest state move between an estimate and inclusion: a join or one of
@@ -445,43 +439,19 @@ impl TransactionLane {
         self.signer_address
     }
 
-    /// Submit one fully specified call at the base nonce, failing on
-    /// a transport or signing error. Pool verdicts short of failure
-    /// stay benign, as in a wave. Production submits whole waves.
-    #[cfg(test)]
-    pub async fn submit(&mut self, label: &str, request: TransactionRequest) -> Result<SendReport> {
-        let mut reports = self.submit_wave(vec![(label.to_string(), request)]).await?;
-        let report = reports.pop().expect("one request yields one report");
-        ensure!(
-            !matches!(
-                report.verdict,
-                SendVerdict::Failed | SendVerdict::Unanswered
-            ),
-            "failed to submit {} transaction {} at nonce {}",
-            report.label,
-            report.tx_hash,
-            report.nonce
-        );
-        Ok(report)
-    }
-
     /// Sign and submit an ordered wave of calls at consecutive nonces
     /// from the mined count at latest. Position is priority: nonce order
-    /// means the head includes first or nothing does. A call that reverts
-    /// at latest is not sent and takes no nonce. Pool verdicts are per
+    /// means the head includes first or nothing does. A call whose
+    /// estimate at latest fails is not sent and takes no nonce. Pool verdicts are per
     /// transaction and never abort the tail; the outer error covers only
     /// failing to observe the chain or to sign.
     pub async fn submit_wave(&mut self, wave: Vec<LaneRequest>) -> Result<Vec<SendReport>> {
-        for (label, request) in &wave {
-            self.validate(label, request)?;
-        }
         let base = self.mined_nonce_at_latest().await?;
-        let fees = normalize_fees(
-            self.read_provider
-                .estimate_eip1559_fees()
-                .await
-                .context("failed to estimate fees for the wave")?,
-        );
+        let fees = self
+            .read_provider
+            .estimate_eip1559_fees()
+            .await
+            .context("failed to estimate fees for the wave")?;
 
         let mut reports = Vec::with_capacity(wave.len());
         let mut nonce = base;
@@ -495,8 +465,7 @@ impl TransactionLane {
                             label,
                             nonce,
                             tx_hash: B256::ZERO,
-                            verdict: SendVerdict::Reverts,
-                            revert: Some(reason),
+                            verdict: SendVerdict::NotSent(reason),
                         });
                         continue;
                     }
@@ -536,7 +505,6 @@ impl TransactionLane {
                 nonce,
                 tx_hash,
                 verdict,
-                revert: None,
             });
             nonce += 1;
         }
@@ -574,24 +542,22 @@ impl TransactionLane {
         }
     }
 
-    /// The padded estimate at latest ([`gas_limit_for`]), or the revert
-    /// reason when the call reverts there (it is not sent). Any other
-    /// estimation failure falls back to the flat limit: a flaky endpoint
-    /// must not hold back a dispute action, and a real problem such as an
-    /// underfunded signer still fails loudly at submission.
+    /// The padded estimate at latest ([`gas_limit_for`]), or why the
+    /// estimate failed, for whatever reason (the call is not sent). A
+    /// transient failure costs one polling interval, as a failed planning
+    /// read does, plus the wait behind a pending call when a later call of
+    /// the wave took the nonce and has not mined by the next tick; a sized
+    /// guess would not rescue the call, since the pool reserves the whole
+    /// limit at the max fee against the balance.
     async fn gas_limit(&self, label: &str, request: &TransactionRequest) -> Result<u64, String> {
         let mut probe = request.clone();
         probe.set_from(self.signer_address);
         match self.read_provider.estimate_gas(probe).latest().await {
             Ok(estimate) => Ok(gas_limit_for(estimate)),
-            Err(error) if is_revert(&error) => {
-                let reason = describe_revert(&error);
-                warn!("{label} is not sent: it reverts at latest: {reason}");
-                Err(reason)
-            }
             Err(error) => {
-                warn!("{label} gas estimation failed, using {FALLBACK_GAS_LIMIT}: {error}");
-                Ok(FALLBACK_GAS_LIMIT)
+                let reason = describe_revert(&error);
+                warn!("{label} is not sent: its estimate at latest fails: {reason}");
+                Err(reason)
             }
         }
     }
@@ -643,27 +609,6 @@ impl TransactionLane {
         (tx_hash, judge(label, nonce, tx_hash, fees, sent.map(drop)))
     }
 
-    fn validate(&self, label: &str, request: &TransactionRequest) -> Result<()> {
-        ensure!(
-            request.nonce.is_none(),
-            "{label} transaction must leave nonce ownership to the transaction lane"
-        );
-        ensure!(
-            request.gas_price.is_none()
-                && request.max_fee_per_gas.is_none()
-                && request.max_priority_fee_per_gas.is_none(),
-            "{label} transaction must leave fee ownership to the transaction lane"
-        );
-        if let Some(from) = request.from {
-            ensure!(
-                from == self.signer_address,
-                "{label} transaction sender {from} is not lane signer {}",
-                self.signer_address
-            );
-        }
-        Ok(())
-    }
-
     async fn mined_nonce_at_latest(&self) -> Result<u64> {
         self.read_provider
             .get_transaction_count(self.signer_address)
@@ -683,6 +628,8 @@ impl TransactionLane {
         request.set_nonce(nonce);
         request.set_max_fee_per_gas(fees.max_fee_per_gas);
         request.set_max_priority_fee_per_gas(fees.max_priority_fee_per_gas);
+        // A legacy price would make this a legacy transaction at that price.
+        request.gas_price = None;
         ensure!(
             request.can_build(),
             "transaction is not fully specified after lane preparation"
@@ -706,8 +653,6 @@ pub struct SendReport {
     pub nonce: u64,
     pub tx_hash: B256,
     pub verdict: SendVerdict,
-    /// Why a call that reverts at latest was not sent.
-    pub revert: Option<String>,
 }
 
 /// The pool's verdict on one send. Everything but `Unanswered` and
@@ -716,7 +661,7 @@ pub struct SendReport {
 /// max-tip retry (includable at the current base fee on a public pool; see
 /// [`replacement_fees`] behind a relay), or a plan built on an observation
 /// inclusion already advanced past.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SendVerdict {
     Submitted,
     AlreadyKnown,
@@ -726,9 +671,10 @@ pub enum SendVerdict {
     /// relay holds.
     Outbid,
     Stale,
-    /// Not sent: the call reverts at latest. The report has a zero hash,
-    /// and its nonce went to the next request.
-    Reverts,
+    /// Not sent: its estimate at latest fails, by a revert or otherwise, for
+    /// the reason given. The report has a zero hash, and its nonce went to
+    /// the next request.
+    NotSent(String),
     /// No JSON-RPC verdict: a timeout, a refused connection, an HTTP error
     /// without a JSON-RPC body, or a rate limit that outlasted the resends.
     /// The endpoint may hold the transaction; the next tick sends it again.
@@ -829,22 +775,6 @@ fn replacement_fees(quote: Eip1559Estimation) -> Eip1559Estimation {
     }
 }
 
-fn normalize_fees(mut fees: Eip1559Estimation) -> Eip1559Estimation {
-    fees.max_fee_per_gas = fees.max_fee_per_gas.max(fees.max_priority_fee_per_gas);
-    fees
-}
-
-// The pool and revert wordings below are checked against geth and anvil,
-// and erigon's replacement rejection against its pool's discard reasons;
-// the rest are a lead. An unmatched replacement rejection logs an error and
-// skips the max-tip retry; an unmatched revert falls back to the flat gas
-// limit and pays the revert on chain. Neither stalls the lane.
-fn is_revert(error: &TransportError) -> bool {
-    error
-        .as_error_resp()
-        .is_some_and(|payload| payload.message.to_ascii_lowercase().contains("revert"))
-}
-
 /// A revert as the operator reads it: the custom error named by its
 /// signature in the contracts the node calls, with its raw data for the
 /// arguments, or the RPC error as is. Only bindings text and hex reach the
@@ -866,6 +796,10 @@ fn describe_revert(error: &TransportError) -> String {
     named.unwrap_or_else(|| error.to_string())
 }
 
+// The pool wordings below are checked against geth and anvil, and erigon's
+// replacement rejection against its pool's discard reasons; the rest are a
+// lead. An unmatched replacement rejection logs an error and skips the
+// max-tip retry.
 fn classify_submission_error(error: &TransportError) -> SubmissionErrorKind {
     // A transport error carries no answer; any other error without a payload
     // is an answer that is not a hash (a malformed or null result), from an
@@ -1189,15 +1123,6 @@ mod tests {
     }
 
     #[test]
-    fn normalized_fees_never_price_priority_above_the_cap() {
-        let skewed = Eip1559Estimation {
-            max_fee_per_gas: 5,
-            max_priority_fee_per_gas: 9,
-        };
-        assert_eq!(normalize_fees(skewed).max_fee_per_gas, 9);
-    }
-
-    #[test]
     fn gas_headroom_never_lifts_an_admissible_estimate_past_the_cap() {
         assert_eq!(gas_limit_for(21_000), 21_000 + MIN_HEADROOM);
         // Half the estimate takes over from the floor.
@@ -1357,7 +1282,11 @@ mod tests {
                 .await?;
             let (_, max_tip) = lane.sign(payment(0x11), 7, replacement_fees(quote)).await?;
             assert_eq!(
-                (report[0].nonce, report[0].verdict, report[0].tx_hash),
+                (
+                    report[0].nonce,
+                    report[0].verdict.clone(),
+                    report[0].tx_hash
+                ),
                 (7, verdict, max_tip),
                 "{first} then {retry:?}"
             );
@@ -1539,7 +1468,7 @@ mod tests {
     fn verdicts(reports: &[SendReport]) -> Vec<(u64, SendVerdict)> {
         reports
             .iter()
-            .map(|report| (report.nonce, report.verdict))
+            .map(|report| (report.nonce, report.verdict.clone()))
             .collect()
     }
 
@@ -1549,7 +1478,8 @@ mod tests {
     /// unmoved quote waits behind the pending transaction instead of
     /// force-evicting it, inclusion shifts the base, and a rolled-back
     /// nonce is reusable with no lane-side reconciliation - there is
-    /// no lane state to reconcile.
+    /// no lane state to reconcile, so a process restart is a rebuilt
+    /// wave.
     #[tokio::test]
     #[ignore = "spawns anvil; run `just test-node-harness`"]
     async fn stateless_wave_defers_to_the_pool() -> Result<()> {
@@ -1599,9 +1529,8 @@ mod tests {
         // A reorg rolls the base back; the stateless lane just reads
         // the rolled-back count and reuses the nonce.
         assert!(provider.anvil_revert(before_submissions).await?);
-        let after_reorg = lane.submit("after-reorg", payment(0x55)).await?;
-        assert_eq!(after_reorg.nonce, 0);
-        assert_eq!(after_reorg.verdict, SendVerdict::Submitted);
+        let after_reorg = lane.submit_wave(wave(&[("after-reorg", 0x55)])).await?;
+        assert_eq!(verdicts(&after_reorg), vec![(0, SendVerdict::Submitted)]);
 
         Ok(())
     }
@@ -1724,9 +1653,14 @@ mod tests {
                 ("pays".to_string(), unpinned(Address::repeat_byte(0x11))),
             ])
             .await?;
+        assert!(
+            matches!(&reports[0].verdict, SendVerdict::NotSent(reason) if !reason.is_empty()),
+            "{:?}",
+            reports[0].verdict
+        );
         assert_eq!(
             verdicts(&reports),
-            vec![(0, SendVerdict::Reverts), (0, SendVerdict::Submitted)]
+            vec![(0, reports[0].verdict.clone()), (0, SendVerdict::Submitted)]
         );
         assert_eq!(nonces(&provider, signer).await?, (0, 1));
         let sent = provider
@@ -1734,42 +1668,6 @@ mod tests {
             .await?
             .context("the payment is pending")?;
         assert_eq!(sent.gas_limit(), gas_limit_for(21_000));
-        Ok(())
-    }
-
-    /// A process restart is invisible to the pool: there is no lane
-    /// state to lose, so resubmission deduplicates and a changed
-    /// intent waits exactly as it would have without the restart.
-    #[tokio::test]
-    #[ignore = "spawns anvil; run `just test-node-harness`"]
-    async fn restart_is_invisible_to_the_pool() -> Result<()> {
-        let (anvil, provider, mut lane, signer) = spawn_lane().await?;
-
-        let original = lane.submit("before-restart", payment(0x11)).await?;
-        assert_eq!(original.verdict, SendVerdict::Submitted);
-        drop(lane);
-
-        let mut signer_key: PrivateKeySigner = anvil.keys()[0].clone().into();
-        signer_key.set_chain_id(Some(anvil.chain_id()));
-        let mut restarted = TransactionLane::new(
-            provider.clone(),
-            provider.clone(),
-            anvil.chain_id(),
-            EthereumWallet::from(signer_key),
-        );
-
-        let resubmitted = restarted.submit("same-intent", payment(0x11)).await?;
-        assert_eq!(resubmitted.verdict, SendVerdict::AlreadyKnown);
-        assert_eq!(resubmitted.tx_hash, original.tx_hash);
-
-        let changed = restarted.submit("changed-intent", payment(0x22)).await?;
-        assert_eq!(changed.verdict, SendVerdict::Outbid);
-        assert_eq!(
-            nonces(&provider, signer).await?,
-            (0, 1),
-            "the changed intent must wait, not evict or queue"
-        );
-
         Ok(())
     }
 }

@@ -83,13 +83,6 @@ pub enum EventKind {
     },
 }
 
-/// A commitment that joined one tournament.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Commitment {
-    root: Digest,
-    latest_match: Option<Digest>,
-}
-
 /// The event-derived lifecycle of one match.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MatchStatus {
@@ -136,7 +129,6 @@ impl Match {
         !matches!(&self.status, MatchStatus::Resolved { .. })
     }
 
-    #[cfg(test)]
     fn child(&self) -> Option<&Tournament> {
         match &self.status {
             MatchStatus::Inner { child } => Some(child),
@@ -160,26 +152,17 @@ impl Match {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitmentPosition<'a> {
     NotJoined,
-    Candidate {
-        commitment: &'a Commitment,
-    },
-    Engaged {
-        commitment: &'a Commitment,
-        match_: &'a Match,
-        side: MatchSide,
-    },
-    Eliminated {
-        commitment: &'a Commitment,
-        match_: &'a Match,
-        reason: MatchDeletionReason,
-    },
+    Candidate,
+    Engaged { match_: &'a Match, side: MatchSide },
+    Eliminated { reason: MatchDeletionReason },
 }
 
 /// One tournament and the child tournaments of its live matches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tournament {
     descriptor: TournamentDescriptor,
-    commitments: HashMap<Digest, Commitment>,
+    /// Each joined commitment, by root, with its latest match.
+    latest_match: HashMap<Digest, Option<Digest>>,
     matches: Vec<Match>,
 }
 
@@ -188,7 +171,7 @@ impl Tournament {
     pub fn new(descriptor: TournamentDescriptor) -> Self {
         Self {
             descriptor,
-            commitments: HashMap::new(),
+            latest_match: HashMap::new(),
             matches: Vec::new(),
         }
     }
@@ -202,8 +185,8 @@ impl Tournament {
     }
 
     #[cfg(test)]
-    pub fn commitment(&self, root: &Digest) -> Option<&Commitment> {
-        self.commitments.get(root)
+    pub fn joined(&self, root: &Digest) -> bool {
+        self.latest_match.contains_key(root)
     }
 
     pub fn matches(&self) -> impl Iterator<Item = &Match> {
@@ -218,7 +201,7 @@ impl Tournament {
 
     /// Finds this tournament's latest match for one commitment.
     pub fn match_for(&self, commitment: &Digest) -> Option<&Match> {
-        let id_hash = self.commitments.get(commitment)?.latest_match?;
+        let id_hash = (*self.latest_match.get(commitment)?)?;
         self.match_by_id_hash(&id_hash)
     }
 
@@ -229,16 +212,15 @@ impl Tournament {
     /// winner before deleting its match, so a re-paired winner already reads
     /// as engaged when the old match resolves.
     pub fn position(&self, root: &Digest) -> CommitmentPosition<'_> {
-        let Some(commitment) = self.commitments.get(root) else {
+        if !self.latest_match.contains_key(root) {
             return CommitmentPosition::NotJoined;
-        };
+        }
         let Some(match_) = self.match_for(root) else {
-            return CommitmentPosition::Candidate { commitment };
+            return CommitmentPosition::Candidate;
         };
         match &match_.status {
             MatchStatus::Clocked { .. } | MatchStatus::Leaf { .. } | MatchStatus::Inner { .. } => {
                 CommitmentPosition::Engaged {
-                    commitment,
                     match_,
                     side: if match_.id.commitment_one == *root {
                         MatchSide::One
@@ -248,13 +230,11 @@ impl Tournament {
                 }
             }
             MatchStatus::Resolved { winner, .. } if winner.preserves(match_.id, *root) => {
-                CommitmentPosition::Candidate { commitment }
+                CommitmentPosition::Candidate
             }
-            MatchStatus::Resolved { reason, .. } => CommitmentPosition::Eliminated {
-                commitment,
-                match_,
-                reason: *reason,
-            },
+            MatchStatus::Resolved { reason, .. } => {
+                CommitmentPosition::Eliminated { reason: *reason }
+            }
         }
     }
 
@@ -264,24 +244,18 @@ impl Tournament {
             EventKind::CommitmentJoined { root } => {
                 // A second join would reset the latest match and silently
                 // turn an engaged commitment into the candidate.
-                if self.commitments.contains_key(&root) {
+                if self.latest_match.contains_key(&root) {
                     return Err(DisputeError::DuplicateCommitment {
                         tournament: self.address(),
                         commitment: root,
                     });
                 }
-                self.commitments.insert(
-                    root,
-                    Commitment {
-                        root,
-                        latest_match: None,
-                    },
-                );
+                self.latest_match.insert(root, None);
             }
 
             EventKind::MatchCreated { id, eliminable_at } => {
                 for commitment in [id.commitment_one, id.commitment_two] {
-                    if !self.commitments.contains_key(&commitment) {
+                    if !self.latest_match.contains_key(&commitment) {
                         return Err(DisputeError::UnknownCommitment {
                             tournament: self.address(),
                             commitment,
@@ -294,10 +268,10 @@ impl Tournament {
                     status: MatchStatus::Clocked { eliminable_at },
                 });
                 for commitment in [id.commitment_one, id.commitment_two] {
-                    self.commitments
+                    *self
+                        .latest_match
                         .get_mut(&commitment)
-                        .expect("both commitments were checked")
-                        .latest_match = Some(id_hash);
+                        .expect("both commitments were checked") = Some(id_hash);
                 }
             }
 
@@ -373,7 +347,6 @@ impl Tournament {
             })
     }
 
-    #[cfg(test)]
     fn tournament(&self, address: &Address) -> Option<&Tournament> {
         if self.address() == *address {
             return Some(self);
@@ -435,7 +408,6 @@ impl Dispute {
     }
 
     /// Finds this tournament or one behind a live match.
-    #[cfg(test)]
     pub fn tournament(&self, address: &Address) -> Option<&Tournament> {
         self.root.tournament(address)
     }
@@ -537,45 +509,6 @@ mod tests {
             .apply_block([join(tournament, two), create(tournament, id, eliminable_at)])
             .unwrap();
         (dispute, id)
-    }
-
-    #[test]
-    fn recursive_tournament_and_commitment_lookup() {
-        let root_descriptor = descriptor(1, 0, TournamentKind::NonLeaf);
-        let child_descriptor = descriptor(2, 1, TournamentKind::Leaf);
-        let root_address = root_descriptor.address();
-        let child_address = child_descriptor.address();
-        let (dispute, root_match) = paired_dispute(root_descriptor, digest(10), digest(20), 10);
-
-        let dispute = dispute
-            .apply_block([event(
-                root_address,
-                EventKind::NewInnerTournament {
-                    match_id_hash: root_match.hash(),
-                    child: child_descriptor,
-                },
-            )])
-            .unwrap()
-            .apply_block([join(child_address, digest(30))])
-            .unwrap();
-        let child_match = MatchID {
-            commitment_one: digest(30),
-            commitment_two: digest(40),
-        };
-        let dispute = dispute
-            .apply_block([
-                join(child_address, digest(40)),
-                create(child_address, child_match, 20),
-            ])
-            .unwrap();
-
-        let child = dispute.tournament(&child_address).unwrap();
-        assert_eq!(child.match_for(&digest(30)).unwrap().id(), child_match);
-        assert_eq!(child.match_for(&digest(40)).unwrap().id(), child_match);
-        assert_eq!(
-            dispute.root().match_for(&digest(10)).unwrap().id(),
-            root_match
-        );
     }
 
     fn status(dispute: &Dispute, id: MatchID) -> &MatchStatus {
@@ -735,8 +668,7 @@ mod tests {
             dispute
                 .tournament(&child_address)
                 .unwrap()
-                .commitment(&digest(50))
-                .is_some()
+                .joined(&digest(50))
         );
 
         let mut dispute = dispute
@@ -776,13 +708,12 @@ mod tests {
         assert!(dispute.tournament(&child_address).is_none());
         assert!(matches!(
             dispute.root().position(&digest(10)),
-            CommitmentPosition::Candidate { .. }
+            CommitmentPosition::Candidate
         ));
         assert!(matches!(
             dispute.root().position(&digest(20)),
             CommitmentPosition::Eliminated {
                 reason: MatchDeletionReason::Timeout,
-                ..
             }
         ));
     }
@@ -798,9 +729,9 @@ mod tests {
     fn standing(dispute: &Dispute, root: Digest) -> Standing {
         match dispute.root().position(&root) {
             CommitmentPosition::NotJoined => Standing::NotJoined,
-            CommitmentPosition::Candidate { .. } => Standing::Candidate,
+            CommitmentPosition::Candidate => Standing::Candidate,
             CommitmentPosition::Engaged { side, .. } => Standing::Engaged(side),
-            CommitmentPosition::Eliminated { reason, .. } => Standing::Eliminated(reason),
+            CommitmentPosition::Eliminated { reason } => Standing::Eliminated(reason),
         }
     }
 

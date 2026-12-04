@@ -7,7 +7,6 @@ use std::time::Duration;
 use crate::engine::{MachineStf, Ruler, Stf, Structure};
 use crate::escalation::Persistence;
 use crate::storage::{AdvancePlan, Storage};
-use crate::sync::ShutdownSignal;
 use log::Level;
 
 /// Snapshot boundaries kept per epoch beyond the start and the
@@ -16,49 +15,10 @@ use log::Level;
 /// advance-batch size: one commit per gap worth of inputs.
 pub const DEFAULT_SNAPSHOT_GAP_INPUTS: u64 = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlanAction {
-    Idle,
-    Advance,
-    Roll,
-}
-
-fn plan_action(plan: &AdvancePlan, gap: u64) -> PlanAction {
-    assert!(gap >= 1, "snapshot gap must be positive");
-    assert!(
-        plan.boundary_input <= plan.input_count,
-        "advance plan boundary outruns its input count"
-    );
-    let available = plan.input_count - plan.boundary_input;
-    let scheduled = if plan.sealed || available >= gap {
-        available.min(gap)
-    } else {
-        0
-    };
-    assert_eq!(
-        plan.inputs.len() as u64,
-        scheduled,
-        "advance plan must carry one contiguous gap at most"
-    );
-
-    if plan.sealed {
-        if plan.inputs.is_empty() {
-            PlanAction::Roll
-        } else {
-            PlanAction::Advance
-        }
-    } else if plan.inputs.len() as u64 == gap {
-        PlanAction::Advance
-    } else {
-        PlanAction::Idle
-    }
-}
-
 pub struct MachineRunner {
     storage: Storage,
     snapshot_gap_inputs: u64,
     sleep_duration: Duration,
-    shutdown: ShutdownSignal,
     structure: Structure,
     /// The pinned root stride: each window is sampled at the level-0
     /// leaf spacing of the deployed tournament.
@@ -99,7 +59,6 @@ impl MachineRunner {
         storage: Storage,
         snapshot_gap_inputs: u64,
         sleep_duration: Duration,
-        shutdown: ShutdownSignal,
     ) -> Result<Self> {
         assert!(snapshot_gap_inputs >= 1, "snapshot gap must be positive");
         let config = storage.sling_config()?;
@@ -107,17 +66,16 @@ impl MachineRunner {
             storage,
             snapshot_gap_inputs,
             sleep_duration,
-            shutdown,
             structure: config.structure,
             log2_run_stride: config.geometry.root_stride(),
             failing: Persistence::default(),
         })
     }
 
-    pub fn start(&mut self) -> Result<()> {
+    pub fn start(&mut self) -> Result<std::convert::Infallible> {
         loop {
-            // A failed pass is retried, not fatal: the advance batch
-            // is one transaction and replay absorbs re-execution, so
+            // A failed pass is retried, not fatal: a failed batch
+            // commits nothing and the next pass re-executes it, so
             // a transient failure costs one polling interval, never
             // the validator. Invariant violations are asserts and
             // stay fatal through the panic path. One that persists (a
@@ -137,52 +95,39 @@ impl MachineRunner {
 
             // No publishable batch is ready. An open tail shorter
             // than the snapshot gap deliberately waits here.
-            if self.shutdown.wait_timeout(self.sleep_duration) {
-                break Ok(());
-            }
+            std::thread::sleep(self.sleep_duration);
         }
     }
 
-    /// One tick: publishes every ready batch and roll, then returns. A
-    /// stop returns before the next batch or roll, abandoning the batch in
-    /// progress.
+    /// One tick: publishes every ready batch and roll, then returns.
     pub fn process_rollup(&mut self) -> Result<()> {
         loop {
-            // Sealed empty epochs roll without an input, so only this check
-            // stops a catch-up through them.
-            if self.shutdown.is_requested() {
-                return Ok(());
-            }
+            // The plan carries inputs only for a ready batch: a full gap of
+            // an open epoch, or a sealed epoch's remainder.
             let plan = self.storage.advance_plan(self.snapshot_gap_inputs)?;
-            match plan_action(&plan, self.snapshot_gap_inputs) {
-                PlanAction::Idle => return Ok(()),
-                PlanAction::Advance => {
-                    if !plan.sealed || plan.settled {
-                        ensure_free_space(&self.storage)?;
-                    }
-                    if !self.advance(plan)? {
-                        return Ok(());
-                    }
-                    // Progress within a long catch-up tick restarts the
-                    // paging clock, not only a whole successful tick.
-                    self.failing.cleared();
+            if !plan.inputs.is_empty() {
+                if !plan.sealed || plan.settled {
+                    ensure_free_space(&self.storage)?;
                 }
-                PlanAction::Roll => {
-                    let epoch = plan.epoch;
-                    self.storage.roll_epoch()?;
-                    self.failing.cleared();
-                    log::info!("started new epoch {}", epoch + 1);
-                }
+                self.advance(plan)?;
+                // Progress within a long catch-up tick restarts the
+                // paging clock, not only a whole successful tick.
+                self.failing.cleared();
+            } else if plan.sealed {
+                let epoch = plan.epoch;
+                self.storage.roll_epoch()?;
+                self.failing.cleared();
+                log::info!("started new epoch {}", epoch + 1);
+            } else {
+                return Ok(());
             }
         }
     }
 
     /// Executes exactly the inputs selected by one coherent plan.
     /// The plan is either a full open-epoch gap or a sealed epoch's
-    /// final remainder. Returns whether it committed: a stop abandons
-    /// the batch before its next input, dropping it like any error
-    /// return (only transient files go), and a restart replays it.
-    fn advance(&mut self, plan: AdvancePlan) -> Result<bool> {
+    /// final remainder.
+    fn advance(&mut self, plan: AdvancePlan) -> Result<()> {
         assert!(!plan.inputs.is_empty());
         let expected = plan.inputs.len();
         let started = std::time::Instant::now();
@@ -195,14 +140,6 @@ impl MachineRunner {
 
         let mut terminal_input = None;
         for input in plan.inputs {
-            if self.shutdown.is_requested() {
-                log::info!(
-                    "stopping: abandoned the batch at input {}:{}",
-                    input.id.epoch_number,
-                    input.id.input_index_in_epoch
-                );
-                return Ok(false);
-            }
             assert_eq!(
                 (machine.epoch(), machine.next_input_index_in_epoch()),
                 (input.id.epoch_number, input.id.input_index_in_epoch),
@@ -279,7 +216,7 @@ impl MachineRunner {
             elapsed.as_secs_f64(),
             elapsed.as_millis() / expected as u128
         );
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -288,33 +225,6 @@ mod tests {
     use super::*;
     use crate::storage::{Epoch, Input, InputId};
     use alloy::primitives::Address;
-
-    fn plan(boundary: u64, input_count: u64, sealed: bool) -> AdvancePlan {
-        let available = input_count - boundary;
-        let scheduled = if sealed || available >= 3 {
-            available.min(3)
-        } else {
-            0
-        };
-        let inputs = (0..scheduled)
-            .map(|offset| Input {
-                id: InputId {
-                    epoch_number: 7,
-                    input_index_in_epoch: boundary + offset,
-                },
-                data: vec![offset as u8],
-            })
-            .collect();
-        AdvancePlan {
-            epoch: 7,
-            boundary_input: boundary,
-            input_count,
-            sealed,
-            settled: false,
-            inputs,
-            boundary_hash: [0; 32],
-        }
-    }
 
     #[test]
     fn only_the_first_halting_input_transitions_from_awaiting_to_terminal() {
@@ -355,8 +265,7 @@ mod tests {
         storage
             .insert_consensus_data(1, inputs.iter(), [&epoch].into_iter())
             .unwrap();
-        let mut runner =
-            MachineRunner::new(storage, 1, Duration::ZERO, ShutdownSignal::default()).unwrap();
+        let mut runner = MachineRunner::new(storage, 1, Duration::ZERO).unwrap();
         let mut before = MachineStf::load(&image, Hashing::Sampled).unwrap();
         assert!(before.yielded().unwrap());
         let plan = runner.storage.advance_plan(1).unwrap();
@@ -370,102 +279,5 @@ mod tests {
         let mut later = MachineStf::resume(&path, Hashing::Sampled).unwrap();
         assert!(!after.yielded().unwrap());
         assert!(later.terminal().unwrap());
-    }
-
-    #[test]
-    fn gap_three_scheduling_waits_for_open_tail_and_drains_sealed_remainder() {
-        assert_eq!(plan_action(&plan(0, 0, false), 3), PlanAction::Idle);
-        assert_eq!(plan_action(&plan(0, 2, false), 3), PlanAction::Idle);
-        assert_eq!(plan_action(&plan(0, 3, false), 3), PlanAction::Advance);
-        assert_eq!(plan_action(&plan(3, 5, false), 3), PlanAction::Idle);
-
-        assert_eq!(plan_action(&plan(3, 5, true), 3), PlanAction::Advance);
-        assert_eq!(plan_action(&plan(5, 5, true), 3), PlanAction::Roll);
-        assert_eq!(plan_action(&plan(3, 9, true), 3), PlanAction::Advance);
-    }
-
-    #[test]
-    fn a_stopped_runner_rolls_no_queued_empty_epoch() {
-        let (_dir, mut storage) = crate::storage::sql::test_helper::setup_storage();
-        let empty: Vec<Epoch> = (0..3)
-            .map(|epoch_number| Epoch {
-                epoch_number,
-                input_index_boundary: 0,
-                root_tournament: Address::ZERO,
-                block_created_number: 1,
-            })
-            .collect();
-        storage
-            .insert_consensus_data(1, [].iter(), empty.iter())
-            .unwrap();
-        let state_dir = storage.state_dir().to_owned();
-        let run = |storage, shutdown| {
-            MachineRunner::new(
-                storage,
-                DEFAULT_SNAPSHOT_GAP_INPUTS,
-                Duration::ZERO,
-                shutdown,
-            )
-            .unwrap()
-            .process_rollup()
-            .unwrap()
-        };
-
-        let stopped = ShutdownSignal::default();
-        stopped.request();
-        run(storage, stopped);
-        let mut check = Storage::new(&state_dir).unwrap();
-        assert!(
-            check.settlement_info(0).unwrap().is_none(),
-            "a stopped runner rolled an epoch"
-        );
-
-        // Without the stop, the same tick rolls every queued epoch.
-        run(Storage::new(&state_dir).unwrap(), ShutdownSignal::default());
-        assert!(check.settlement_info(2).unwrap().is_some());
-    }
-
-    /// The tick's own check runs before a batch starts, so only the batch's
-    /// check bounds a stop to one input's execution; calling `advance` with
-    /// a stop already requested is the deterministic way to reach it.
-    #[test]
-    fn a_stopped_batch_executes_no_further_input() {
-        let (_dir, mut storage) = crate::storage::sql::test_helper::setup_storage();
-        let inputs: Vec<Input> = (0..2)
-            .map(|input_index_in_epoch| Input {
-                id: InputId {
-                    epoch_number: 0,
-                    input_index_in_epoch,
-                },
-                data: vec![],
-            })
-            .collect();
-        let sealed = Epoch {
-            epoch_number: 0,
-            input_index_boundary: 2,
-            root_tournament: Address::ZERO,
-            block_created_number: 1,
-        };
-        storage
-            .insert_consensus_data(1, inputs.iter(), [&sealed].into_iter())
-            .unwrap();
-        let state_dir = storage.state_dir().to_owned();
-        let plan = storage.advance_plan(DEFAULT_SNAPSHOT_GAP_INPUTS).unwrap();
-        assert_eq!(plan.inputs.len(), 2);
-
-        let stopped = ShutdownSignal::default();
-        stopped.request();
-        let mut runner = MachineRunner::new(
-            storage,
-            DEFAULT_SNAPSHOT_GAP_INPUTS,
-            Duration::ZERO,
-            stopped,
-        )
-        .unwrap();
-        assert!(!runner.advance(plan).unwrap(), "a stopped batch committed");
-        let mut check = Storage::new(&state_dir).unwrap();
-        for input in 1..=2 {
-            assert!(check.snapshot_hash(0, input).unwrap().is_none());
-        }
     }
 }

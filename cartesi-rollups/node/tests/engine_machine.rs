@@ -1,10 +1,10 @@
 // (c) Cartesi and individual authors (see AUTHORS)
 // SPDX-License-Identifier: Apache-2.0 (see LICENSE)
 
-//! Increment B differentials: the engine reference collector against the
-//! prototype's commitment builder, on the real echo machine, plus golden
-//! fixtures pinning the roots, and the eager runner against the reference
-//! CLI's answers.
+//! The engine on real machine images: roots and leaves against the released
+//! CLI's answers and the release corpus, the dispute facade against a replay
+//! outside it, the witness and proof vectors the contracts replay, and
+//! positioning, restart and torn-state behavior.
 //!
 //! The image-backed tests are ignored by generic Cargo runs and exercised by
 //! the fail-loud `just test-engine-machine` gate. The fixture files record
@@ -13,8 +13,6 @@
 
 use alloy::primitives::{Address, U256};
 use alloy::sol_types::SolCall;
-mod common;
-use common::prototype::{MachineCommitment, MachineCommitmentBuilder};
 
 use cartesi_machine::config::runtime::RuntimeConfig;
 use cartesi_machine::constants::break_reason;
@@ -25,16 +23,14 @@ use cartesi_sling_node::engine::{
     Quartet, Ruler, Stf, Structure, TournamentGeometry, fold_runs,
 };
 use cartesi_sling_node::machine_runner::MachineRunner;
-use cartesi_sling_node::merkle::{Digest, MerkleProof};
+use cartesi_sling_node::merkle::{Digest, MerkleBuilder, MerkleProof, MerkleTree};
 use cartesi_sling_node::storage::{
     Epoch, Input as StorageInput, InputId, LeafProof, Seed, Storage, Template,
 };
-use cartesi_sling_node::sync::ShutdownSignal;
-use common::epoch_data::EpochData;
-use common::instance::MachineInstance;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Arc;
 use std::time::Duration;
 
 fn required_image(program: &str) -> PathBuf {
@@ -158,18 +154,6 @@ fn template_hash(image: &Path) -> String {
     stf.state_hash().unwrap().to_hex()
 }
 
-/// The prototype's answer for a span: its commitment builder, backed
-/// by in-memory epoch data.
-fn prototype_root(image: &Path, level: u64, log2_stride: u64, log2_stride_count: u64) -> String {
-    let dir = scratch();
-    let db = EpochData::new(echo_inputs(), dir.path().to_path_buf()).unwrap();
-    let mut builder = MachineCommitmentBuilder::new(image.to_str().unwrap().into());
-    let commitment = builder
-        .build_commitment(U256::ZERO, level, log2_stride, log2_stride_count, &db)
-        .unwrap();
-    commitment.merkle.root_hash().to_hex()
-}
-
 fn geometry(pairs: &[(u64, u64)]) -> TournamentGeometry {
     TournamentGeometry::new(
         pairs
@@ -243,11 +227,6 @@ fn initialized_storage_under(
     (dir, storage)
 }
 
-/// The engine answer for the same span over the echo inputs.
-fn engine_root(image: &Path, log2_stride: u64, height: u64) -> String {
-    engine_root_with_inputs(image, echo_inputs(), &three_level(), log2_stride, height)
-}
-
 fn engine_root_with_inputs(
     image: &Path,
     inputs: Vec<Vec<u8>>,
@@ -277,7 +256,7 @@ fn engine_level_root(
     level: &LevelCoords,
 ) -> String {
     if level.log2_stride + level.height > Structure::PRODUCTION.log2_window_span() {
-        return scratch_quartet_root(image, &inputs, level).to_hex();
+        return scratch_tree(image, &inputs, level).root_hash().to_hex();
     }
     let collectors: &[Collector] = if level.log2_stride == 0 {
         &[Collector::Bulk, Collector::Stepped]
@@ -586,50 +565,6 @@ fn computation_hash_corpus_dave_matches_release_manifest() {
     );
 }
 
-/// Engine vs prototype on identical spans, at three granularities: the
-/// uarch span of the fused first big cycle, a mid-stride span, and a
-/// coarse span that crosses the first input's yield into padding.
-#[test]
-#[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn reference_collector_matches_prototype() {
-    let image = echo_image();
-
-    // (label, log2_stride, height): spans all start at position 0 and
-    // fit inside window 0, which is all the prototype's machine-backed
-    // builder supports (deeper levels never cross windows).
-    let spans = [
-        ("uarch_span_r0_h20", 0u64, 20u64),
-        ("mid_stride_r27_h10", 27, 10),
-        ("coarse_r44_h4", 44, 4),
-    ];
-
-    for (index, (label, log2_stride, height)) in spans.into_iter().enumerate() {
-        let prototype = prototype_root(&image, index as u64, log2_stride, height);
-        let engine = engine_root(&image, log2_stride, height);
-        assert_eq!(
-            engine, prototype,
-            "engine and prototype disagree on {label}"
-        );
-        println!("{label}: {engine}");
-    }
-}
-
-/// The prototype's whole in-memory commitment for a span.
-fn prototype_commitment(
-    image: &Path,
-    level: u64,
-    base_cycle: U256,
-    log2_stride: u64,
-    log2_stride_count: u64,
-) -> MachineCommitment {
-    let dir = scratch();
-    let db = EpochData::new(echo_inputs(), dir.path().to_path_buf()).unwrap();
-    let mut builder = MachineCommitmentBuilder::new(image.to_str().unwrap().into());
-    builder
-        .build_commitment(base_cycle, level, log2_stride, log2_stride_count, &db)
-        .unwrap()
-}
-
 /// A dispute source over a freshly initialized state dir: the epoch
 /// start is the only stored boundary, i.e. the template-replay
 /// behavior - until its own positioning densifies the store.
@@ -639,15 +574,19 @@ fn machine_source(image: &Path) -> (tempfile::TempDir, DisputeSource<Positioner>
     (state_dir, source)
 }
 
-/// The increment-C differential: every query shape the Player sends
-/// during a dispute (roots, bisection children, seal and join proofs)
-/// against the prototype's in-memory tree, on the real machine. Two
-/// levels: a mid-stride level at the epoch start, and a uarch-stride
-/// level inside window 1, which crosses an input feed during replay.
+/// Every query shape the Hero sends during a dispute (roots, bisection
+/// children, seal and join proofs), served by the facade on a fresh store,
+/// against a tree folded from a scratch replay: no store, crossing,
+/// quartet cache, fanout or tall build, and no bulk collector, since the
+/// replay steps stride 0 itself. Leaf values are the CLI goldens' and the
+/// corpus's to check; this checks how the facade assembles and descends
+/// them on the real machine. A mid-stride level at the epoch start, and
+/// uarch-stride levels that cross input 0's feed into window 1.
 #[test]
 #[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn dispute_source_matches_prototype_tree() {
+fn dispute_source_matches_a_scratch_tree() {
     let image = echo_image();
+    let inputs = echo_inputs();
 
     let spans = [
         ("mid_stride_r27_h10", U256::ZERO, 27u64, 10u64),
@@ -661,38 +600,40 @@ fn dispute_source_matches_prototype_tree() {
         ("window1_active_r0_h28", U256::from(1) << 68, 0, 28),
     ];
 
-    for (index, (label, base, log2_stride, height)) in spans.into_iter().enumerate() {
-        let prototype = prototype_commitment(&image, index as u64, base, log2_stride, height);
-        let (_scratch, mut source) = machine_source(&image);
+    for (label, base, log2_stride, height) in spans {
         let level = LevelCoords::new(0, base, log2_stride, height);
+        let tree = scratch_tree(&image, &inputs, &level);
+        let (_scratch, mut source) = machine_source(&image);
 
         let root = source.node(&level.root()).unwrap();
-        assert_eq!(root, prototype.merkle.root_hash(), "{label}: root");
+        assert_eq!(root, tree.root_hash(), "{label}: root");
 
-        let (left, right) = source.children(&level.root()).unwrap();
-        let (pl, pr) = prototype.merkle.subtrees().unwrap();
+        let (left, right) = tree.subtrees().unwrap();
         assert_eq!(
-            (left, right),
-            (pl.root_hash(), pr.root_hash()),
+            source.children(&level.root()).unwrap(),
+            (left.root_hash(), right.root_hash()),
             "{label}: root children"
         );
 
         // Proof descents at the shapes the strategy sends: the join's
         // last-leaf proof and a mid-tree agree proof. Indices cross
-        // fanout strata (heights 10 and 20 both exceed one stratum).
-        let last = source.prove_last(&level).unwrap();
-        let expected_last = prototype.merkle.prove_last();
-        assert_eq!(last.node, expected_last.node, "{label}: last leaf");
-        assert_eq!(last.siblings, expected_last.siblings, "{label}: last proof");
-
-        let mid = (U256::from(1) << height) / U256::from(2) - U256::from(1);
-        let agree = source.prove_leaf(&level, mid).unwrap();
-        let expected_agree = prototype.merkle.prove_leaf(mid);
-        assert_eq!(agree.node, expected_agree.node, "{label}: agree leaf");
-        assert_eq!(
-            agree.siblings, expected_agree.siblings,
-            "{label}: agree proof"
-        );
+        // fanout strata (every height here exceeds one stratum).
+        let mid = (U256::ONE << height) / U256::from(2) - U256::ONE;
+        for (name, proof, expected) in [
+            (
+                "last",
+                source.prove_last(&level).unwrap(),
+                tree.prove_last(),
+            ),
+            (
+                "agree",
+                source.prove_leaf(&level, mid).unwrap(),
+                tree.prove_leaf(mid),
+            ),
+        ] {
+            assert_eq!(proof.node, expected.node, "{label}: {name} leaf");
+            assert_eq!(proof.siblings, expected.siblings, "{label}: {name} proof");
+        }
 
         println!("{label}: {}", root.to_hex());
     }
@@ -762,29 +703,6 @@ fn idle_spans_are_periodic_and_ureset_restores_the_base() {
     assert!(!spans[0].is_empty(), "idle churn must be observable");
     assert_ne!(spans[0][0], base, "idle usteps are not identities");
     assert_eq!(spans[0], spans[1], "idle spans must be periodic");
-}
-
-/// The full-epoch level-0 commitment shape has no in-crate prototype
-/// comparator (the prototype gets those leaves from the node); pin it
-/// as a golden fixture instead, along with the differential roots.
-#[test]
-#[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn golden_fixtures_hold() {
-    let image = echo_image();
-
-    let mut computed = BTreeMap::new();
-    computed.insert("template_hash".to_string(), template_hash(&image));
-    computed.insert(
-        "epoch_root_r44_h48".to_string(),
-        engine_root(&image, 44, 48),
-    );
-    computed.insert("uarch_span_r0_h20".to_string(), engine_root(&image, 0, 20));
-    computed.insert(
-        "mid_stride_r27_h10".to_string(),
-        engine_root(&image, 27, 10),
-    );
-
-    check_fixture("engine_echo.json", serde_json::json!(computed));
 }
 
 /// The epochs the runner settles. Echo rejects its third input
@@ -960,12 +878,13 @@ impl LeafCase {
 /// Period 8 builds from big-cycle roots (height 28, the path a switch to
 /// the collect API replaces) and period 7 by plain collection (height 27,
 /// the three-level leaf). The periods sit where the leaf semantics
-/// change: a fed window start, an accepted yield (echo's input 0 runs
-/// 2,224,031 mcycles), a rejection's revert (echo's input 2 runs 151,403
-/// and yield's 702,302), a revert crossed while positioning (yield's
-/// input 1), and a padding window. Period 18, the two-level leaf, is the
-/// same builder at a greater height; the CLI spent about 2 minutes on a
-/// mostly idle period-17 leaf and more than 13 on a dense one, and a
+/// change: a fed window start (input 0's, and a later input's, whose
+/// positioning first replays an epoch prefix), an accepted yield (echo's
+/// input 0 runs 2,224,031 mcycles), a rejection's revert (echo's input 2
+/// runs 151,403 and yield's 702,302), a revert crossed while positioning
+/// (yield's input 1), and a padding window. Period 18, the two-level leaf,
+/// is the same builder at a greater height; the CLI spent about 2 minutes
+/// on a mostly idle period-17 leaf and more than 13 on a dense one, and a
 /// period-18 leaf spans twice the cycles.
 fn leaf_cases() -> Vec<LeafCase> {
     let case = |program, log2_period, input, period| LeafCase {
@@ -977,6 +896,7 @@ fn leaf_cases() -> Vec<LeafCase> {
     vec![
         case("echo", 8, 0, 0),
         case("echo", 8, 0, 8687),
+        case("echo", 8, 1, 0),
         case("echo", 8, 2, 591),
         case("echo", 8, 4, 0),
         case("echo", 7, 0, 0),
@@ -1031,12 +951,14 @@ fn reference_cli_goldens_hold() {
     check_fixture("reference_cli.json", serde_json::json!(computed));
 }
 
-/// One sealed epoch over `inputs`, ready for the runner.
-fn sealed_epoch(
+/// Runs one sealed epoch through the production runner (advance,
+/// record, commit, roll) at the given snapshot gap.
+fn run_sealed_epoch(
     image: &Path,
     inputs: Vec<Vec<u8>>,
     geometry: &TournamentGeometry,
-) -> (tempfile::TempDir, Storage) {
+    snapshot_gap: u64,
+) -> tempfile::TempDir {
     let input_count = inputs.len() as u64;
     let (state_dir, mut storage) = initialized_storage_under(image, inputs, geometry);
     let sealed = Epoch {
@@ -1048,73 +970,11 @@ fn sealed_epoch(
     storage
         .insert_consensus_data(1, std::iter::empty(), [&sealed].into_iter())
         .unwrap();
-    (state_dir, storage)
-}
-
-fn process_rollup(storage: Storage, snapshot_gap: u64, shutdown: ShutdownSignal) {
-    MachineRunner::new(storage, snapshot_gap, Duration::ZERO, shutdown)
+    MachineRunner::new(storage, snapshot_gap, Duration::ZERO)
         .unwrap()
         .process_rollup()
         .unwrap();
-}
-
-/// Runs one sealed epoch through the production runner (advance,
-/// record, commit, roll) at the given snapshot gap.
-fn run_sealed_epoch(
-    image: &Path,
-    inputs: Vec<Vec<u8>>,
-    geometry: &TournamentGeometry,
-    snapshot_gap: u64,
-) -> tempfile::TempDir {
-    let (state_dir, storage) = sealed_epoch(image, inputs, geometry);
-    process_rollup(storage, snapshot_gap, ShutdownSignal::default());
     state_dir
-}
-
-/// A stop abandons the runner's batch: the runner checks for it before
-/// each batch, roll and input, so a stopped runner commits nothing, and a
-/// restarted one replays the batch and settles exactly as a run that never
-/// stopped.
-#[test]
-#[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn a_stopped_runner_drops_its_batch_and_a_restart_replays_it() {
-    let image = echo_image();
-    let inputs = runner_epochs()[0].2.clone();
-    let input_count = inputs.len() as u64;
-    let geometry = three_level();
-    let (state_dir, storage) = sealed_epoch(&image, inputs.clone(), &geometry);
-    let stopped = ShutdownSignal::default();
-    stopped.request();
-    process_rollup(storage, 3, stopped);
-
-    let mut check = Storage::new(state_dir.path()).unwrap();
-    for input in 1..=input_count {
-        assert!(
-            check.snapshot_hash(0, input).unwrap().is_none(),
-            "a stopped runner published boundary {input}"
-        );
-    }
-    assert!(check.settlement_info(0).unwrap().is_none());
-
-    process_rollup(
-        Storage::new(state_dir.path()).unwrap(),
-        3,
-        ShutdownSignal::default(),
-    );
-    let replayed = check
-        .settlement_info(0)
-        .unwrap()
-        .expect("the restarted runner rolled the epoch");
-    let reference = run_sealed_epoch(&image, inputs, &geometry, 3);
-    let reference = Storage::new(reference.path())
-        .unwrap()
-        .settlement_info(0)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        (replayed.computation_hash, replayed.final_state),
-        (reference.computation_hash, reference.final_state)
-    );
 }
 
 /// The settled root and final state of one runner epoch, and the root
@@ -1199,54 +1059,6 @@ fn runner_settles_the_reference_root() {
     }
 }
 
-/// The checked proof facade must produce byte-identical chain
-/// witnesses to the prototype's get_logs, across
-/// the transition shapes reachable on the echo epoch: the fed window
-/// start, a plain ustep, a closing slot, and an inputless window
-/// start (empty data availability). The revert-carrying closing slot
-/// is covered by revert_closing_slot_restores_the_checkpoint below and
-/// pinned on-chain by the stf_revert e2e scenario.
-#[test]
-#[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn prove_transition_matches_prototype_get_logs() {
-    let image = echo_image();
-
-    let structure = Structure::PRODUCTION;
-    let inputs = echo_inputs();
-
-    let shapes = [
-        ("fed_window_start", U256::ZERO),
-        ("plain_ustep", U256::from(1)),
-        ("closing_slot", U256::from(structure.big_span() - 1)),
-        ("inputless_window_start", structure.window_start(2)),
-    ];
-
-    for (label, meta_cycle) in shapes {
-        // Both sides position independently from the template.
-        // The state dir is a guard: storage lives inside it.
-        let (_state_dir, storage) = initialized_storage(&image);
-        let mut source = DisputeSource::on_store(storage, 0).unwrap();
-        let dir = scratch();
-        let db = EpochData::new(inputs.clone(), dir.path().to_path_buf()).unwrap();
-        let agree =
-            MachineInstance::new_rollups_advanced_until(image.to_str().unwrap(), meta_cycle, &db)
-                .unwrap()
-                .root_hash()
-                .unwrap();
-        let (old_proof, old_next) =
-            MachineInstance::get_logs(image.to_str().unwrap(), 0, agree, meta_cycle, &db).unwrap();
-        let new_proof = source
-            .prove_transition(meta_cycle, agree, old_next)
-            .unwrap();
-
-        assert_eq!(
-            new_proof, old_proof,
-            "proof bytes diverge at {label} (position {meta_cycle})"
-        );
-        println!("{label}: {} witness bytes agree", new_proof.len());
-    }
-}
-
 /// Where yield's first input is rejected, and the pre-feed state the
 /// revert restores: feed window 0 and run the big machine until the
 /// guest yields; the closing slot of that big cycle carries the revert
@@ -1267,66 +1079,41 @@ fn yield_revert_closing_slot(image: &Path, inputs: &[Vec<u8>]) -> (Digest, U256)
 }
 
 /// The revert-carrying closing slot, on the yield machine (which
-/// rejects every input). Three agreements, in dependency order: the
-/// plain path's closing leaf must be the restored checkpoint (the
-/// pre-feed state - what the chain restores from the shadow slot);
-/// the proof facade must validate that same post-state (reporting the
-/// discarded rejected state would prevent winLeafMatch and forfeit
-/// the dispute by clock); and the witness bytes must match the
-/// prototype proof path.
+/// rejects every input): the plain path's closing leaf must be the
+/// restored checkpoint (the pre-feed state the chain restores from the
+/// shadow slot), and the proof facade, positioned on its own, must prove
+/// that same leaf as the post-state. Reporting the discarded rejected
+/// state would prevent winLeafMatch and forfeit the dispute by clock.
+/// NodeWitnessesTest replays this slot's witness through the step.
 #[test]
 #[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
 fn revert_closing_slot_restores_the_checkpoint() {
     let image = yield_image();
-
-    let structure = Structure::PRODUCTION;
     let inputs = yield_inputs();
-
-    let (_state_dir, storage) = initialized_storage_with(&image, inputs.clone());
-    let mut source = DisputeSource::on_store(storage, 0).unwrap();
-
     let (pre_feed, closing) = yield_revert_closing_slot(&image, &inputs);
-    let boundary = closing + U256::ONE;
 
-    // The built leaf, through the plain path.
-    let built = {
+    // The agreed pre-state and the built leaf, through the plain path.
+    let (agree, built) = {
         let work = scratch();
         let stf = MachineStf::load(&image, Hashing::Sampled)
             .unwrap()
             .with_inputs(inputs.clone(), work.path().to_path_buf());
-        let mut ruler = Ruler::new(stf, structure, inputs.len() as u64);
+        let mut ruler = Ruler::new(stf, Structure::PRODUCTION, inputs.len() as u64);
         ruler.advance(closing).unwrap();
-        let runs = ruler.collect(boundary, 0).unwrap();
-        runs.last().unwrap().hash
+        let agree = ruler.state_hash().unwrap();
+        let runs = ruler.collect(closing + U256::ONE, 0).unwrap();
+        (agree, runs.last().unwrap().hash)
     };
     assert_eq!(
         built, pre_feed,
         "the revert must restore the pre-feed state"
     );
 
-    // Derive the agreed pre-state independently, then require the
-    // facade to prove the plain path's restored leaf.
-    let dir = scratch();
-    let db = EpochData::new(inputs, dir.path().to_path_buf()).unwrap();
-    let agree = MachineInstance::new_rollups_advanced_until(image.to_str().unwrap(), closing, &db)
+    let (_state_dir, storage) = initialized_storage_with(&image, inputs);
+    DisputeSource::on_store(storage, 0)
         .unwrap()
-        .root_hash()
+        .prove_transition(closing, agree, built)
         .unwrap();
-    let (old_proof, old_post) =
-        MachineInstance::get_logs(image.to_str().unwrap(), 0, agree, closing, &db).unwrap();
-    let proof = source.prove_transition(closing, agree, built).unwrap();
-    assert_eq!(
-        proof, old_proof,
-        "revert witness bytes diverge from the prototype"
-    );
-    assert_eq!(
-        built, old_post,
-        "post-transition hash diverges from the prototype at the revert closing slot"
-    );
-    println!(
-        "revert closing slot at position {closing}: {} witness bytes agree",
-        proof.len()
-    );
 }
 
 /// One transition as the Hero proves it: the pre- and post-states from
@@ -1367,11 +1154,10 @@ fn node_witness(
 /// The witness bytes the node sends, pinned for the Solidity step.
 /// NodeWitnesses.t.sol in cartesi-rollups/contracts runs every vector
 /// through the real CartesiStateTransition, rooting inputs the way
-/// DaveConsensus does. The shapes are the ones
-/// prove_transition_matches_prototype_get_logs and
-/// revert_closing_slot_restores_the_checkpoint cover, plus a second input's
-/// opening (a nonzero provider index) and the opening of a maximum-size
-/// input.
+/// DaveConsensus does. The shapes: the fed window start, a plain ustep, a
+/// closing slot, an inputless window start (empty data availability), the
+/// revert-carrying closing slot, a second input's opening (a nonzero
+/// provider index) and the opening of a maximum-size input.
 #[test]
 #[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
 fn node_witness_vectors_hold() {
@@ -1475,9 +1261,10 @@ fn positioning_resumes_from_the_nearest_gap_snapshot() {
     );
 }
 
-/// A level's root replayed from the template on the scratch feeder: no
-/// storage, no crossing.
-fn scratch_quartet_root(image: &Path, inputs: &[Vec<u8>], level: &LevelCoords) -> Digest {
+/// A level's tree replayed from the template on the scratch feeder: no
+/// storage, no crossing, no quartet cache. `Ruler::collect` steps stride 0
+/// itself, never through the bulk collector.
+fn scratch_tree(image: &Path, inputs: &[Vec<u8>], level: &LevelCoords) -> Arc<MerkleTree> {
     let work = scratch();
     let stf = MachineStf::load(image, Hashing::for_stride(level.log2_stride))
         .unwrap()
@@ -1485,11 +1272,11 @@ fn scratch_quartet_root(image: &Path, inputs: &[Vec<u8>], level: &LevelCoords) -
     let mut ruler = Ruler::new(stf, Structure::PRODUCTION, inputs.len() as u64);
     ruler.advance(level.base_cycle).unwrap();
     let end = level.base_cycle + (U256::from(1) << (level.log2_stride + level.height));
-    let mut builder = cartesi_sling_node::merkle::MerkleBuilder::default();
+    let mut builder = MerkleBuilder::default();
     for run in ruler.collect(end, level.log2_stride).unwrap() {
         builder.append_repeated(run.hash, run.repetitions);
     }
-    builder.build().root_hash()
+    builder.build()
 }
 
 /// Read-only files of a stored machine, by name, with their inodes: a
@@ -1537,7 +1324,7 @@ fn positioning_crosses_windows_on_clones() {
         .unwrap()
         .node(&level.root())
         .unwrap();
-    assert_eq!(root, scratch_quartet_root(&image, &inputs, &level));
+    assert_eq!(root, scratch_tree(&image, &inputs, &level).root_hash());
 
     assert_eq!(rows(&mut storage), [0, 3, 4]);
     let start = read_only_inodes(&storage.snapshot_dir(0, 0).unwrap().unwrap());
@@ -1570,35 +1357,6 @@ fn a_torn_dispute_boundary_stops_the_node() {
         .node(&level.root());
 }
 
-/// A dispute boundary whose directory vanished is skipped, and the
-/// crossing to it publishes it again under its row. Echo at gap 2 keeps
-/// boundaries 0, 2 and 4; without boundary 2, a window-2 query crosses
-/// from the start and republishes boundary 2 as a clone.
-#[test]
-#[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn a_vanished_dispute_boundary_is_crossed_to_again() {
-    let image = echo_image();
-    let inputs = encode_inputs(&[&b"zero"[..], b"one", b"two", b"three"]);
-    let state_dir = run_sealed_epoch(&image, inputs.clone(), &three_level(), 2);
-    let mut storage = Storage::new(state_dir.path()).unwrap();
-    let hash = storage.snapshot_hash(0, 2).unwrap();
-    let vanished = storage.snapshot_dir(0, 2).unwrap().unwrap();
-    std::fs::remove_dir_all(&vanished).unwrap();
-
-    let level = LevelCoords::new(0, Structure::PRODUCTION.window_start(2), 0, 20);
-    let root = DisputeSource::on_store(Storage::new(state_dir.path()).unwrap(), 0)
-        .unwrap()
-        .node(&level.root())
-        .unwrap();
-    assert_eq!(root, scratch_quartet_root(&image, &inputs, &level));
-
-    assert_eq!(storage.snapshot_hash(0, 2).unwrap(), hash);
-    assert!(vanished.join("config.json").exists(), "boundary 2 is back");
-    let start = read_only_inodes(&storage.snapshot_dir(0, 0).unwrap().unwrap());
-    assert_eq!(read_only_inodes(&vanished), start, "a clone, not a store");
-    assert_eq!(staging_leftovers(state_dir.path()), Vec::<String>::new());
-}
-
 /// A crossing whose every input is rejected ends on the state it began
 /// from, so the target's row reuses the floor's directory.
 #[test]
@@ -1612,7 +1370,7 @@ fn positioning_over_rejected_inputs_keeps_the_floor() {
         .unwrap()
         .node(&level.root())
         .unwrap();
-    assert_eq!(root, scratch_quartet_root(&image, &inputs, &level));
+    assert_eq!(root, scratch_tree(&image, &inputs, &level).root_hash());
 
     let mut storage = Storage::new(state_dir.path()).unwrap();
     assert_eq!(
@@ -1639,7 +1397,7 @@ fn a_rejection_at_a_crossed_boundary_reverts_to_it() {
     let level = LevelCoords::new(0, Structure::PRODUCTION.window_start(2), 27, 17);
     let mut source = DisputeSource::on_store(storage, 0).unwrap();
     let root = source.node(&level.root()).unwrap();
-    assert_eq!(root, scratch_quartet_root(&image, &inputs, &level));
+    assert_eq!(root, scratch_tree(&image, &inputs, &level).root_hash());
 
     let mut storage = Storage::new(state_dir.path()).unwrap();
     let crossed = storage.snapshot_hash(0, 2).unwrap().unwrap();
@@ -1974,8 +1732,8 @@ fn node_proof_vectors_hold() {
 /// level (rows commit per build, all or nothing) and published the
 /// boundary its positioning crossed to is dropped between operations; a
 /// restarted source over the same state directory must serve the level
-/// exactly like a fresh store. A build stopped midway is
-/// `a_stopped_build_resumes_after_its_stored_spans`; atomicity under
+/// exactly like a fresh store. A tall build killed midway is
+/// `a_tall_build_resumes_after_its_stored_spans`; atomicity under
 /// injected failure is pinned by the storage tests, and process kills by
 /// the chaos e2e scenario. The level is
 /// the big-cycle-root builder's active branch inside window 1.
@@ -2022,15 +1780,13 @@ fn restarted_source_resumes_a_half_built_level() {
     );
 }
 
-/// A stopped source keeps what it finished. Positioning stops before
-/// crossing an input, so it publishes nothing. A tall level root
-/// (height 28, built span by span over its height-20 stratum) reuses the
-/// spans a descent already stored and stops at the first missing one, and
-/// a source over the same store then resumes there and serves the level
-/// exactly like a fresh store.
+/// A tall level root (height 28, built span by span over its height-20
+/// stratum) reuses the spans already stored, by a descent or by a build
+/// killed midway: over a store holding the left half of that stratum, a
+/// source builds the root and serves the level exactly like a fresh store.
 #[test]
 #[ignore = "requires verified echo and yield machine images; run `just test-engine-machine`"]
-fn a_stopped_build_resumes_after_its_stored_spans() {
+fn a_tall_build_resumes_after_its_stored_spans() {
     let image = echo_image();
     let level = LevelCoords::new(0, U256::from(1) << 68, 0, 28);
     let mid = (U256::ONE << 27) + U256::from(777);
@@ -2041,40 +1797,24 @@ fn a_stopped_build_resumes_after_its_stored_spans() {
     let last = fresh.prove_last(&level).unwrap();
     let agree = fresh.prove_leaf(&level, mid).unwrap();
 
-    let (state_dir, _storage) = initialized_storage(&image);
-    let source = |stopped: bool| {
-        let mut source =
-            DisputeSource::on_store(Storage::new(state_dir.path()).unwrap(), 0).unwrap();
-        if stopped {
-            let shutdown = ShutdownSignal::default();
-            shutdown.request();
-            source.stop_on(shutdown);
-        }
-        source
-    };
-    let mut check = Storage::new(state_dir.path()).unwrap();
-
-    let error = source(true).node(&left).unwrap_err();
-    assert!(
-        format!("{error:#}").contains("before crossing input 0"),
-        "{error:#}"
-    );
-    assert!(
-        check.snapshot_hash(0, 1).unwrap().is_none(),
-        "crossed input 0"
-    );
-
     // The left child is not tall: one stepped build whose fanout reaches
-    // height 20, the left half of the root's bottom stratum.
-    source(false).node(&left).unwrap();
-    let error = source(true).node(&level.root()).unwrap_err();
-    assert!(
-        format!("{error:#}").contains("at span 128 of 256"),
-        "{error:#}"
-    );
-    assert!(check.quartet_node(&level.root()).unwrap().is_none());
+    // height 20, the left half of the root's bottom stratum, which a build
+    // of the root killed at its span 128 leaves too.
+    let (state_dir, storage) = initialized_storage(&image);
+    DisputeSource::on_store(storage, 0)
+        .unwrap()
+        .node(&left)
+        .unwrap();
+    let span = |index: u64| Quartet {
+        height: 20,
+        shift: (level.root().shift << 8) + U256::from(index),
+        ..level.root()
+    };
+    let check = Storage::new(state_dir.path()).unwrap();
+    assert!(check.quartet_node(&span(127)).unwrap().is_some());
+    assert!(check.quartet_node(&span(128)).unwrap().is_none());
 
-    let mut resumed = source(false);
+    let mut resumed = DisputeSource::on_store(Storage::new(state_dir.path()).unwrap(), 0).unwrap();
     assert_eq!(resumed.node(&level.root()).unwrap(), root, "root");
     let proof = resumed.prove_last(&level).unwrap();
     assert_eq!(

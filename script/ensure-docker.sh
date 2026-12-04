@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The kms tests run testcontainers, and a sleeping Docker Desktop
-# fails them with connection noise that reads like a code problem
+# The kms test runs testcontainers, and a sleeping Docker Desktop
+# fails it with connection noise that reads like a code problem
 # (it cost three debugging detours in one week). Preflight instead:
 # quick no-op when the daemon answers; on macOS, wake Docker Desktop
 # and wait; elsewhere, fail naming the fix.
@@ -27,5 +27,5 @@ if [ "$(uname)" = "Darwin" ] && command -v open > /dev/null; then
     exit 1
 fi
 
-echo "[ensure-docker] docker daemon not answering; start it and retry (the kms tests need testcontainers)" >&2
+echo "[ensure-docker] docker daemon not answering; start it and retry (the kms test needs testcontainers)" >&2
 exit 1

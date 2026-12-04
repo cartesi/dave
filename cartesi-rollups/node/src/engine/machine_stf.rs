@@ -17,9 +17,8 @@ use super::stf::Stf;
 use super::structure::Structure;
 use crate::merkle::Digest;
 use crate::storage::{InputId, Storage};
-use crate::sync::ShutdownSignal;
 use alloy::primitives::U256;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use cartesi_machine::{
     cartesi_machine_sys::{
         CM_HTIF_CMD_MASK, CM_HTIF_CMD_SHIFT, CM_HTIF_DEV_MASK, CM_HTIF_DEV_SHIFT,
@@ -591,9 +590,8 @@ impl Stf for MachineStf {
 }
 
 // The chain witness encoding, byte-compatible with what the on-chain
-// state transition decodes (and with the prototype proof path it
-// replaces; the differential test in tests/engine_machine.rs pins the
-// bytes).
+// state transition decodes: NodeWitnessesTest replays the vectors
+// node_witness_vectors_hold (tests/engine_machine.rs) pins through it.
 impl MachineStf {
     fn encode_access_log(log: &AccessLog) -> Vec<u8> {
         let mut encoded: Vec<Vec<u8>> = Vec::new();
@@ -638,10 +636,10 @@ impl MachineStf {
     }
 }
 
-/// The engine's positioning residue: the store handle and a spawn
-/// counter. Positions rulers by resuming from the boundary store's
-/// nearest stored machine, crossing whole windows on the runner's clone
-/// chain, and advancing the remainder. The store is live: boundaries
+/// The engine's positioning residue: the store handle. Positions rulers
+/// by resuming from the boundary store's nearest stored machine,
+/// crossing whole windows on the runner's clone chain, and advancing
+/// the remainder. The store is live: boundaries
 /// recorded by any writer (the open regime's gap fill, an earlier
 /// crossing) shorten the next positioning. On a freshly initialized
 /// store only the epoch start exists. Constructed only by
@@ -653,11 +651,7 @@ pub struct Positioner {
     fed_windows: u64,
     store: Storage,
     epoch: u64,
-    spawned: usize,
     collector: Collector,
-    /// The node's shutdown signal once [`DisputeSource::stop_on`] sets
-    /// it; otherwise never requested.
-    shutdown: ShutdownSignal,
 }
 
 /// The production constructor of the facade: one closed epoch's
@@ -685,29 +679,12 @@ impl DisputeSource<Positioner> {
             // every Storage user.
             store: Storage::new(storage.state_dir())?,
             epoch,
-            spawned: 0,
             collector,
-            shutdown: ShutdownSignal::default(),
         };
         // The level-0 material was recorded at the pinned root stride;
         // the source reads it (window-root rows, interior runs) from
         // storage on demand.
         DisputeSource::new(storage, positioner, epoch, config.geometry.root_stride())
-    }
-
-    /// Stops machine work once `shutdown` is requested: positioning
-    /// before its next crossed input, a tall build before its next
-    /// unstored span. Finished work stays stored for a restart.
-    pub fn stop_on(&mut self, shutdown: ShutdownSignal) {
-        self.factory_mut().shutdown = shutdown;
-    }
-
-    /// Machines loaded so far, which moves exactly when a build,
-    /// recompute or proof ran the machine; not one per build, since
-    /// positioning loads again after crossing inputs. Cached and
-    /// frontier-served nodes load none.
-    pub fn trips(&self) -> usize {
-        self.factory().spawned
     }
 }
 
@@ -721,15 +698,8 @@ impl Positioner {
     /// a full store of each crossed boundary (about 410 MiB on the
     /// stress image) bought nothing more.
     fn cross(&mut self, floor: u64, hash: Hash, to: u64) -> Result<()> {
-        let (mut machine, mut batch) = self.store.begin_crossing(self.epoch, floor, hash)?;
+        let (mut machine, mut batch) = self.store.begin_advances_at(self.epoch, floor, hash)?;
         for window in floor..to {
-            // Dropping the batch on a stop cleans up as on any error.
-            if self.interrupted() {
-                bail!(
-                    "stopped by shutdown before crossing input {window} of epoch {}",
-                    self.epoch
-                );
-            }
             let payload = self
                 .store
                 .input(&InputId {
@@ -774,7 +744,6 @@ impl RulerFactory for Positioner {
                 .store
                 .nearest_boundary_at_or_before(self.epoch, target)?;
 
-            self.spawned += 1;
             let mut stf = if boundary.0 == 0 {
                 MachineStf::load(&path, hashing)?
             } else {
@@ -828,25 +797,16 @@ impl RulerFactory for Positioner {
         ruler.advance(position)?;
         Ok(ruler)
     }
-
-    fn interrupted(&mut self) -> bool {
-        self.shutdown.is_requested()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::TournamentGeometry;
-    use crate::engine::constants::UARCH_MASK_TO_BARCH;
     use crate::engine::ruler::Run;
     use crate::merkle::MerkleBuilder;
     use cartesi_machine::constants::ar::TX_LOG2_SIZE;
     use cartesi_machine::constants::cmio::tohost::manual::TX_EXCEPTION;
-    use cartesi_machine::constants::rollup::{
-        LOG2_MAX_ADVANCE_STATES_PER_EPOCH, LOG2_MAX_MCYCLES_PER_ADVANCE_STATE,
-        LOG2_MAX_UARCH_CYCLES_PER_MCYCLE,
-    };
     use cartesi_machine::types::access_proof::{Access, AccessLogType};
 
     fn access(r#type: AccessType, log2_size: u64, read: Option<Vec<u8>>, byte: u8) -> Access {
@@ -893,14 +853,15 @@ mod tests {
         let mut pristine = Machine::create(&pristine_config, &RuntimeConfig::quiet_console())?;
         let canonical_post: Digest = pristine.root_hash()?.into();
 
+        let last_ucycle = Structure::PRODUCTION.big_span() - 1;
         let mut overflow_config = pristine.initial_config()?;
-        overflow_config.uarch.processor.registers.cycle = UARCH_MASK_TO_BARCH;
+        overflow_config.uarch.processor.registers.cycle = last_ucycle;
         overflow_config.uarch.processor.registers.halt = 0;
 
         // A uarch cycle overflow: the counter is maxed but halt is clear.
         // The step reads the counter, then the halt flag.
         let mut oracle = Machine::create(&overflow_config, &RuntimeConfig::quiet_console())?;
-        assert_eq!(oracle.ucycle()?, UARCH_MASK_TO_BARCH);
+        assert_eq!(oracle.ucycle()?, last_ucycle);
         assert!(!oracle.uarch_halt_flag()?);
         let agree: Digest = oracle.root_hash()?.into();
         assert_ne!(agree, canonical_post);
@@ -921,7 +882,7 @@ mod tests {
             hashing: Hashing::Sampled,
             collector: Collector::Stepped,
             revert_tail: None,
-            ucycle: UARCH_MASK_TO_BARCH,
+            ucycle: last_ucycle,
             checkpoint: None,
             feeder: Feeder::Scratch {
                 fed: 0,
@@ -929,12 +890,7 @@ mod tests {
                 work_dir: PathBuf::new(),
             },
         };
-        let mut ruler = Ruler::new_at(
-            stf,
-            Structure::PRODUCTION,
-            0,
-            U256::from(UARCH_MASK_TO_BARCH),
-        );
+        let mut ruler = Ruler::new_at(stf, Structure::PRODUCTION, 0, U256::from(last_ucycle));
         let (proof, post) = ruler.prove_transition()?;
 
         assert_eq!(proof, expected_proof);
@@ -1462,8 +1418,7 @@ mod tests {
             let log2_run_stride = geometry.root_stride();
             let mut machine = budget_seam_machine()?;
             let template: Digest = machine.root_hash()?.into();
-            let samples_per_window =
-                U256::from(1) << (structure.log2_window_span() - log2_run_stride);
+            let samples_per_window = U256::from(1) << structure.window_height(log2_run_stride);
 
             let mut mcycles = vec![];
             for window in 0..2u64 {
@@ -1528,7 +1483,7 @@ mod tests {
             runs,
             vec![Run {
                 hash: expected,
-                repetitions: U256::from(1) << (structure.log2_window_span() - log2_run_stride)
+                repetitions: U256::from(1) << structure.window_height(log2_run_stride)
             }]
         );
 
@@ -1549,24 +1504,6 @@ mod tests {
         Ok(())
     }
 
-    /// The emulator clamps a declared length past the TX buffer to the
-    /// buffer, where v0.22 refused the read. Nothing in the node reads the
-    /// data, so only this pin sees the difference.
-    #[test]
-    fn a_yield_declaring_data_past_the_tx_buffer_reads_back_clamped() -> Result<()> {
-        use cartesi_machine::types::cmio::{CmioRequest, ManualReason};
-
-        let mut machine = oversized_accepted_machine()?;
-        let CmioRequest::Manual(ManualReason::RxAccepted {
-            output_hashes_root_hash: data,
-        }) = machine.receive_cmio_request()?
-        else {
-            panic!("the guest yields RX_ACCEPTED");
-        };
-        assert_eq!(data.len(), 1 << TX_LOG2_SIZE);
-        Ok(())
-    }
-
     #[test]
     fn an_accepted_yield_declaring_data_past_the_tx_buffer_takes_the_input() -> Result<()> {
         assert_opening_delivers(oversized_accepted_machine)?;
@@ -1576,21 +1513,5 @@ mod tests {
     #[test]
     fn a_rejected_yield_declaring_data_past_the_tx_buffer_reverts() -> Result<()> {
         assert_classified_by_header(oversized_rejected_machine, true)
-    }
-
-    /// Drift guard: the engine structure and the machine constants must
-    /// describe the same ruler.
-    #[test]
-    fn production_structure_maps_machine_fields() {
-        let production = Structure::PRODUCTION;
-        assert_eq!(production.log2_uarch_span, LOG2_MAX_UARCH_CYCLES_PER_MCYCLE);
-        assert_eq!(
-            production.log2_barch_span,
-            LOG2_MAX_MCYCLES_PER_ADVANCE_STATE
-        );
-        assert_eq!(
-            production.log2_input_span,
-            LOG2_MAX_ADVANCE_STATES_PER_EPOCH
-        );
     }
 }

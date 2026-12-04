@@ -125,12 +125,12 @@ pub async fn read_descriptor(
         .with_context(|| format!("decode descriptor for tournament {address}"))
 }
 
-/// Read a tournament's join bond at the block of the intent being
-/// fulfilled. The contract rejects a join that deposits less.
-pub async fn read_bond(chain: &Chain, tournament: Address, head: ChainHead) -> AnyResult<U256> {
+/// Read a tournament's join bond; the contract rejects a join that deposits
+/// less. A pure function of the tournament's immutable arguments, so read at
+/// latest: a head pinned before a long build may be pruned by then.
+pub async fn read_bond(chain: &Chain, tournament: Address) -> AnyResult<U256> {
     tournament::Tournament::new(tournament, chain.provider())
         .bondValue()
-        .block(head.block_id())
         .call()
         .await
         .with_context(|| format!("read bond for tournament {tournament}"))
@@ -809,6 +809,14 @@ mod tests {
 
         let cases = [
             (
+                root,
+                standing_wire(0, false, Some(digest(66))),
+                TournamentStanding::MatchesActive {
+                    accepts_joins: false,
+                    candidate: Some(digest(66)),
+                },
+            ),
+            (
                 child,
                 inner_winner(false, 0),
                 TournamentStanding::InnerWinner(InnerWinner::new(digest(2), digest(30))),
@@ -854,26 +862,6 @@ mod tests {
             let parent = (!descriptor.is_root()).then_some(parent_match);
             assert_eq!(decode_standing(descriptor, parent, wire), Ok(expected));
         }
-    }
-
-    #[test]
-    fn standing_retains_only_fields_needed_for_actions() {
-        let root = descriptor(address(1), 0, TournamentKind::Leaf, digest(9), 0);
-        let mut wire = standing_wire(2, false, Some(digest(77)));
-        wire.finalState = hash(88);
-        wire.finishedAt = 42;
-
-        assert_eq!(
-            decode_standing(root, None, wire).unwrap(),
-            TournamentStanding::RootWinner(RootWinner::new(digest(77), digest(88)))
-        );
-        assert_eq!(
-            decode_standing(root, None, standing_wire(0, false, Some(digest(66))),).unwrap(),
-            TournamentStanding::MatchesActive {
-                accepts_joins: false,
-                candidate: Some(digest(66)),
-            }
-        );
     }
 
     #[test]

@@ -3,10 +3,13 @@ require "setup_path"
 local Hash = require "cryptography.hash"
 local env = require "test_env"
 
--- An ordinary dispute epoch, but the node is SIGKILLed and respawned
--- between sybil reactions on a seeded random cadence. Always SIGKILL,
--- never SIGTERM:
--- WAL recovery and half-written state are the subject. Process startup
+-- An ordinary dispute epoch, but the node is stopped and respawned
+-- between sybil reactions on a seeded random cadence, by SIGTERM and
+-- SIGKILL in turn. To the node both are a crash: it ends at once,
+-- whatever its workers are doing, so WAL recovery and half-written state
+-- are the subject either way. SIGTERM must also exit 0 within seconds,
+-- the one difference a supervisor sees; it is sent once the node listens
+-- for it (Dave:stop), while a SIGKILL may land in startup. Process startup
 -- is the downtime - the sybil keeps acting while the node boots. The
 -- honest claim must still win the tournament and settle.
 
@@ -33,7 +36,12 @@ local steps_until_kill = math.random(3, 10)
 local function chaos_step()
     steps_until_kill = steps_until_kill - 1
     if steps_until_kill <= 0 then
-        env.dave_node:kill()
+        -- SIGTERM first: at least one stop of every run checks the exit.
+        if kills % 2 == 0 then
+            env.dave_node:stop()
+        else
+            env.dave_node:kill()
+        end
         env.dave_node:respawn()
         kills = kills + 1
         steps_until_kill = math.random(3, 10)
@@ -45,5 +53,5 @@ env.run_epoch(sealed_epoch, {
     { hash = Hash.zero, meta_cycle = 1 << 44 }
 }, {}, chaos_step)
 
-print(string.format("[chaos] honest claim settled through %d SIGKILLs", kills))
+print(string.format("[chaos] honest claim settled through %d stops, SIGTERM and SIGKILL in turn", kills))
 assert(kills > 0, "the dispute ended before any kill; tighten the cadence")

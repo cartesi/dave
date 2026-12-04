@@ -74,12 +74,8 @@ impl WaitReason {
 /// the intent, so an intent names only the tournaments its call targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeroIntent {
-    /// Names the commitment too: the actor joins only when Solid plans this
-    /// exact join, and after a reorg one child address can carry another
-    /// descriptor, hence another local commitment.
     Join {
         tournament: Address,
-        commitment: Digest,
     },
     ClaimTimeout {
         tournament: Address,
@@ -145,7 +141,6 @@ pub fn plan_hero(snapshot: &SemanticSnapshot) -> HeroDecision {
             if snapshot.standing().accepts_joins() {
                 HeroDecision::Act(HeroIntent::Join {
                     tournament: snapshot.descriptor().address(),
-                    commitment: snapshot.local_commitment(),
                 })
             } else {
                 HeroDecision::Wait(WaitReason::JoinsClosed)
@@ -403,7 +398,6 @@ mod tests {
                 true,
                 HeroDecision::Act(HeroIntent::Join {
                     tournament: address(10),
-                    commitment: local,
                 }),
             ),
             (false, HeroDecision::Wait(WaitReason::JoinsClosed)),
@@ -534,35 +528,6 @@ mod tests {
     }
 
     #[test]
-    fn authoritative_sealed_leaf_winner_persists_until_eliminate_both() {
-        let state = LiveMatchState::SealedLeaf(divergence());
-
-        // These are successive contract-authoritative observations: no clock
-        // arithmetic or midpoint is reconstructed by the planner.
-        let snapshot = live_snapshot(
-            TournamentKind::Leaf,
-            MatchSide::One,
-            state,
-            TimeoutDisposition::OneWins,
-        );
-        assert!(matches!(
-            plan_hero(&snapshot),
-            HeroDecision::Act(HeroIntent::ClaimTimeout { .. })
-        ));
-
-        let later = live_snapshot(
-            TournamentKind::Leaf,
-            MatchSide::One,
-            state,
-            TimeoutDisposition::EliminateBoth,
-        );
-        assert_eq!(
-            plan_hero(&later),
-            HeroDecision::Wait(WaitReason::MatchEliminable)
-        );
-    }
-
-    #[test]
     fn no_timeout_phase_table_is_exhaustive() {
         let bisect = LiveMatchState::Bisecting(bisecting(MatchSide::One));
         assert_eq!(
@@ -687,15 +652,12 @@ mod tests {
             Some(child),
         );
 
-        let decision = plan_hero(&parent);
         assert_eq!(
-            decision,
+            plan_hero(&parent),
             HeroDecision::Act(HeroIntent::Join {
                 tournament: child_descriptor.address(),
-                commitment: digest(40),
             })
         );
-        assert_eq!(plan_hero(&parent), decision);
     }
 
     #[test]

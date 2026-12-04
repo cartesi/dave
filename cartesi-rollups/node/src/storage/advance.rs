@@ -21,9 +21,10 @@ use super::snapshots::{
     insert_snapshot_in, release_boundaries_in, remove_orphan_dirs, snapshot_path,
 };
 use super::{Input, Settlement, Storage, rollups_machine};
-use crate::engine::Run;
+use crate::engine::{Run, Structure};
 
 use crate::merkle::Digest;
+use anyhow::Context;
 use cartesi_machine::stored::{Durable, Stored, Volatile};
 use cartesi_machine::types::Hash;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -102,7 +103,7 @@ fn fold_window_root(runs: &[Run], log2_run_stride: u64) -> Digest {
                 u64::try_from(run.repetitions).expect("window runs fit u64"),
             )
         }),
-        rollups_machine::window_height(log2_run_stride),
+        Structure::PRODUCTION.window_height(log2_run_stride),
     )
     .expect("recorded runs tile their window (the collect pads the tail)")
     .root_hash()
@@ -128,7 +129,7 @@ impl AdvanceBatch {
 /// where a count walks the whole epoch. Exact because ingest admits an
 /// epoch's inputs densely from zero and nothing deletes one. Were a row
 /// missing all the same, the plan's contiguity asserts catch it ahead of
-/// the cursor, and the roll's count of the rows catches it behind.
+/// the cursor; behind it, the dispute path fails where it reads the row.
 fn input_count_in(tx: &Transaction, epoch: u64) -> Result<u64> {
     let count: i64 = tx.query_row(
         "SELECT COALESCE(MAX(input_index_in_epoch) + 1, 0)
@@ -137,17 +138,6 @@ fn input_count_in(tx: &Transaction, epoch: u64) -> Result<u64> {
         |row| row.get(0),
     )?;
     Ok(i64_to_u64(count))
-}
-
-/// The epoch's stored input rows, by the walk `input_count_in` avoids: for
-/// the roll, once per epoch.
-fn input_rows_in(tx: &Transaction, epoch: u64) -> Result<u64> {
-    let rows: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM inputs WHERE epoch_number = ?1",
-        [u64_to_i64(epoch)],
-        |row| row.get(0),
-    )?;
-    Ok(i64_to_u64(rows))
 }
 
 /// A sealed epoch's input upper bound, an index into the application's
@@ -169,9 +159,9 @@ fn epoch_is_sealed_in(tx: &Transaction, epoch: u64) -> Result<bool> {
 
 /// The roll's guard, run inside the settlement transaction: the durable
 /// cursor sits at the end of a sealed epoch, and the seal covers exactly
-/// the epoch's stored inputs. The reader refuses a seal that disagrees
-/// with the split it stored; the roll does not settle on that arithmetic
-/// alone. Returns the cursor row.
+/// the epoch's stored inputs. The reader trusts a seal over an epoch it
+/// split eagerly (the consensus seals at the same cap), so this guard is
+/// the check. Returns the cursor row.
 fn roll_ready_in(tx: &Transaction) -> Result<(u64, u64, Hash)> {
     let (epoch, boundary_input, hash) = super::snapshots::latest_boundary_in(tx)?;
     let Some(upper) = sealed_bound_in(tx, epoch)? else {
@@ -181,14 +171,6 @@ fn roll_ready_in(tx: &Transaction) -> Result<(u64, u64, Hash)> {
     assert_eq!(
         boundary_input, input_count,
         "refusing to roll epoch {epoch}: durable boundary {boundary_input}, input count {input_count}"
-    );
-    // That count is one past the highest index, and the plan looks for
-    // holes from the cursor forward only. A row missing behind the cursor
-    // moves neither, and a dispute would read it as a window with no input.
-    let input_rows = input_rows_in(tx, epoch)?;
-    assert_eq!(
-        input_rows, input_count,
-        "refusing to roll epoch {epoch}: {input_rows} stored inputs for {input_count} indexes"
     );
     // Seals are stored densely from epoch 0, so the previous one exists.
     let lower = match epoch.checked_sub(1) {
@@ -279,14 +261,6 @@ impl Storage {
                 boundary_hash,
             })
         })?;
-        // This runs before the caller considers readiness, so an
-        // idle open tail cannot hide a dangling durable cursor behind
-        // the runner's polling loop.
-        super::snapshots::assert_runner_boundary_dir(
-            &snapshot_path(&self.state_dir, &plan.boundary_hash),
-            plan.epoch,
-            plan.boundary_input,
-        );
         self.gc_completed_epochs()?;
         Ok(plan)
     }
@@ -319,25 +293,20 @@ impl Storage {
         self.begin_advances_at(plan.epoch, plan.boundary_input, plan.boundary_hash)
     }
 
-    fn begin_advances_at(
+    /// Opens a batch on a working clone of a verified stored boundary. Dispute
+    /// positioning crosses on it too, whole windows at a time, rotated with
+    /// [`Storage::rotate_accepted`] and [`Storage::rotate_reverted`] and
+    /// recording no window roots.
+    pub(crate) fn begin_advances_at(
         &self,
         epoch: u64,
         input: u64,
         hash: Hash,
     ) -> Result<(RollupsMachine, AdvanceBatch)> {
         let path = snapshot_path(&self.state_dir, &hash);
-        super::snapshots::assert_runner_boundary_dir(&path, epoch, input);
         let log2_run_stride = self.sling_config()?.geometry.root_stride();
         let base = Durable::at(&path)?;
-        let working = match self.checkout(&base) {
-            Ok(working) => working,
-            Err(error) => {
-                // Promote a source that disappeared during checkout
-                // to the fatal invariant; other clone errors retry.
-                super::snapshots::assert_runner_boundary_dir(&path, epoch, input);
-                return Err(error.into());
-            }
-        };
+        let working = self.checkout(&base)?;
         let batch = AdvanceBatch {
             epoch,
             boundary_input: input,
@@ -348,13 +317,7 @@ impl Storage {
         };
         // The machine owns its working clone: a failed load, or a failed
         // root verification below, removes it.
-        let mut machine = match RollupsMachine::load_shared(working, epoch, input) {
-            Ok(machine) => machine,
-            Err(error) => {
-                super::snapshots::assert_runner_boundary_dir(&path, epoch, input);
-                return Err(error.into());
-            }
-        };
+        let mut machine = RollupsMachine::load_shared(working, epoch, input)?;
         super::snapshots::assert_runner_boundary_root(&mut machine, &hash, &path, epoch, input);
 
         Ok((machine, batch))
@@ -494,8 +457,7 @@ impl Storage {
     ///
     /// A recorded window lies entirely left of the input frontier, so
     /// its level-0 subtree root is final: one ordinary cache row per
-    /// input, absorbed identically on crash replay like every other
-    /// row here.
+    /// input.
     pub fn commit_advances(&mut self, batch: AdvanceBatch) -> Result<()> {
         if batch.records.is_empty() {
             return Ok(());
@@ -532,27 +494,6 @@ impl Storage {
         Ok(())
     }
 
-    /// Dispute positioning's crossing: the runner's clone chain from a
-    /// verified stored boundary, whole windows at a time, rotated with
-    /// [`Storage::rotate_accepted`] and [`Storage::rotate_reverted`] and
-    /// recording no window roots.
-    pub(crate) fn begin_crossing(
-        &self,
-        epoch: u64,
-        input: u64,
-        hash: Hash,
-    ) -> Result<(RollupsMachine, AdvanceBatch)> {
-        // The asserts shared with the runner speak of its boundary: a
-        // crossing's missing floor is named here, for what it is.
-        let floor = snapshot_path(&self.state_dir, &hash);
-        assert!(
-            floor.is_dir(),
-            "dispute crossing floor is not a readable directory: epoch {epoch}, input {input}, path `{}`; database and filesystem disagree",
-            floor.display()
-        );
-        self.begin_advances_at(epoch, input, hash)
-    }
-
     /// Publishes and registers a crossing's final boundary, the only one
     /// later dispute actions resume from. No window roots: the epoch is
     /// settled, and its rows are the dispute's.
@@ -584,6 +525,9 @@ impl Storage {
 
         self.write(|tx| {
             let (cursor_epoch, cursor_input, final_state) = roll_ready_in(tx)?;
+            // The proof came from the machine at this cursor row, read
+            // outside the transaction: the row is what ties it to
+            // `final_state`.
             assert_eq!(
                 (cursor_epoch, cursor_input),
                 (epoch, recorded),
@@ -623,7 +567,7 @@ impl Storage {
         let roots = self.window_root_range(
             epoch,
             log2_run_stride,
-            rollups_machine::window_height(log2_run_stride),
+            Structure::PRODUCTION.window_height(log2_run_stride),
             recorded,
         )?;
         let tree = crate::engine::level0_tree(roots, boundary, &config.structure, log2_run_stride)?;
@@ -631,21 +575,14 @@ impl Storage {
     }
 }
 
-/// Write-once cell semantics: an identical replay absorbs, a
-/// disagreeing one is nondeterminism and fails loudly.
+/// Written once, by the roll's transaction, after which the cursor has
+/// left the epoch: a second write is local damage and fails as a
+/// constraint error, named for the operator.
 pub(super) fn insert_settlement_in(
     tx: &Transaction,
     settlement: &Settlement,
     epoch_number: u64,
 ) -> Result<()> {
-    super::rollups_machine::validate_machine_validity_proof(
-        settlement.final_state,
-        &settlement.machine_validity_proof,
-    )
-    .unwrap_or_else(|error| {
-        panic!("refusing invalid settlement proof for epoch {epoch_number}: {error:#}")
-    });
-
     let mut stmt = tx.prepare_cached(
         r#"
             INSERT INTO settlement_info
@@ -654,13 +591,12 @@ pub(super) fn insert_settlement_in(
              htif_tohost_data_block, htif_tohost_siblings,
              tx_buffer_data_block, tx_buffer_siblings)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-            ON CONFLICT (epoch_number) DO NOTHING
             "#,
     )?;
 
     let proof = &settlement.machine_validity_proof;
 
-    let count = stmt.execute(params![
+    stmt.execute(params![
         u64_to_i64(epoch_number),
         settlement.computation_hash.data(),
         &settlement.final_state,
@@ -670,19 +606,13 @@ pub(super) fn insert_settlement_in(
         &proof.htif_tohost_proof.siblings.flatten(),
         &proof.tx_buffer_proof.data_block,
         &proof.tx_buffer_proof.siblings.flatten(),
-    ])?;
-
-    if count == 0 {
-        let stored = super::queries::settlement_info_in(tx, epoch_number)?
-            .expect("conflicting settlement row exists by the conflict clause");
-        // Invariant violation: panic, never a retryable Err (the
-        // runner's tick loop would replay the disagreement forever).
-        assert_eq!(
-            stored, *settlement,
-            "settlement for epoch {epoch_number} disagrees with its stored row: \
-             nondeterminism or corruption"
-        );
-    }
+    ])
+    .with_context(|| {
+        format!(
+            "storing the settlement of epoch {epoch_number}; a row already there is local \
+             damage: rebuild the data directory"
+        )
+    })?;
     Ok(())
 }
 
@@ -708,7 +638,6 @@ fn gc_old_epochs_in(tx: &Transaction, max_epoch: u64) -> Result<Vec<Hash>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::queries::{setup_settlement_storage, test_settlement};
     use super::super::sql::test_helper::{setup_storage, setup_storage_with};
     use super::*;
     use crate::engine::TournamentGeometry;
@@ -736,7 +665,7 @@ mod tests {
             Run {
                 hash: boundary,
                 repetitions: alloy::primitives::U256::from(
-                    (1u64 << rollups_machine::window_height(log2_run_stride)) - 5,
+                    (1u64 << Structure::PRODUCTION.window_height(log2_run_stride)) - 5,
                 ),
             },
         ]
@@ -751,7 +680,7 @@ mod tests {
         vec![Run {
             hash: boundary,
             repetitions: U256::from(
-                1u64 << rollups_machine::window_height(rollups_machine::test_run_stride()),
+                1u64 << Structure::PRODUCTION.window_height(rollups_machine::test_run_stride()),
             ),
         }]
     }
@@ -830,43 +759,6 @@ mod tests {
         s.insert_quartet_nodes(&rows).unwrap();
     }
 
-    /// Missing intermediate snapshots only lengthen dispute replay,
-    /// but the newest boundary is the runner's durable cursor. The
-    /// cursor is checked even when the open epoch has no publishable
-    /// tail and would otherwise idle.
-    #[test]
-    #[should_panic(expected = "durable runner boundary vanished: epoch 0, input 1")]
-    fn missing_latest_boundary_is_strict_while_dispute_floor_falls_back() {
-        let (_handle, mut s) = setup_storage();
-        let epoch_start = s.snapshot_dir(0, 0).unwrap().unwrap();
-        append_inputs(&mut s, 0, 1);
-
-        // A row whose directory never existed: vanished from the start.
-        s.insert_boundary(0, 1, &[0xA5; 32]).unwrap();
-
-        assert_eq!(
-            s.nearest_boundary_at_or_before(0, 1).unwrap(),
-            (crate::engine::InputBoundary(0), epoch_start)
-        );
-
-        // Boundary equals input count in an open epoch: this plan
-        // would be idle if the durable cursor still existed.
-        let _ = s.advance_plan(DEFAULT_SNAPSHOT_GAP_INPUTS);
-    }
-
-    /// A plan only pins database identity. The loader checks the
-    /// referenced directory again before opening its working clone.
-    #[test]
-    #[should_panic(expected = "durable runner boundary vanished: epoch 0, input 0")]
-    fn planned_boundary_that_vanishes_before_load_is_fatal() {
-        let (_handle, mut s) = setup_storage();
-        let plan = s.advance_plan(DEFAULT_SNAPSHOT_GAP_INPUTS).unwrap();
-        assert!(plan.inputs.is_empty());
-
-        std::fs::remove_dir_all(s.snapshot_dir(0, 0).unwrap().unwrap()).unwrap();
-        let _ = s.begin_planned_advances(&plan);
-    }
-
     /// A loadable directory under the wrong row hash is corruption,
     /// not retryable machine work. The cleanup guard must also remove
     /// the working clone created before verification.
@@ -911,7 +803,7 @@ mod tests {
         let _ = s.window_root_range(
             9,
             rollups_machine::test_run_stride(),
-            rollups_machine::window_height(rollups_machine::test_run_stride()),
+            Structure::PRODUCTION.window_height(rollups_machine::test_run_stride()),
             3,
         );
     }
@@ -925,59 +817,9 @@ mod tests {
         let _ = s.window_root_range(
             9,
             rollups_machine::test_run_stride(),
-            rollups_machine::window_height(rollups_machine::test_run_stride()),
+            Structure::PRODUCTION.window_height(rollups_machine::test_run_stride()),
             2,
         );
-    }
-
-    #[test]
-    fn settlement_absorbs_identical_refuses_drift() {
-        let (_handle, mut s) = setup_settlement_storage();
-        assert!(s.settlement_info(42).unwrap().is_none());
-
-        let settlement = test_settlement();
-        s.write(|tx| insert_settlement_in(tx, &settlement, 42))
-            .unwrap();
-        assert_eq!(s.settlement_info(42).unwrap().unwrap(), settlement);
-
-        // an identical replay absorbs
-        s.write(|tx| insert_settlement_in(tx, &settlement, 42))
-            .unwrap();
-    }
-
-    #[test]
-    #[should_panic(expected = "nondeterminism or corruption")]
-    fn settlement_drift_panics() {
-        let (_handle, mut s) = setup_settlement_storage();
-        let settlement = test_settlement();
-        s.write(|tx| insert_settlement_in(tx, &settlement, 42))
-            .unwrap();
-
-        let mut drifted = settlement.clone();
-        drifted.computation_hash = [0xCC; 32].into();
-        let _ = s.write(|tx| insert_settlement_in(tx, &drifted, 42));
-    }
-
-    #[test]
-    fn invalid_settlement_proof_is_not_persisted() {
-        let (_handle, mut s) = setup_settlement_storage();
-        let mut settlement = test_settlement();
-        settlement
-            .machine_validity_proof
-            .htif_tohost_proof
-            .data_block[0] ^= 1;
-
-        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = s.write(|tx| insert_settlement_in(tx, &settlement, 42));
-        }))
-        .expect_err("invalid settlement proof must panic");
-        let message = panic
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| panic.downcast_ref::<&str>().copied())
-            .unwrap_or("non-string panic");
-        assert!(message.contains("refusing invalid settlement proof"));
-        assert!(s.settlement_info(42).unwrap().is_none());
     }
 
     #[test]
@@ -1126,16 +968,18 @@ mod tests {
         let published = s.snapshot_dir(0, 3).unwrap().unwrap();
         let mut published = Machine::load(&published, &RuntimeConfig::quiet_console()).unwrap();
         assert_eq!(ram_head(&mut published), [0x11, pristine[1], 0x22]);
-        assert_eq!(
-            s.window_root_count(
-                0,
-                rollups_machine::test_run_stride(),
-                rollups_machine::window_height(rollups_machine::test_run_stride()),
-                3
-            )
-            .unwrap(),
-            3
-        );
+        assert!(window_roots(&s, 3).iter().all(Option::is_some));
+    }
+
+    /// Epoch 0's window-root rows at the test stride, window by window.
+    fn window_roots(s: &Storage, windows: u64) -> Vec<Option<Digest>> {
+        let stride = rollups_machine::test_run_stride();
+        (0..windows)
+            .map(|window| {
+                s.quartet_node(&rollups_machine::window_root_quartet(stride, 0, window))
+                    .unwrap()
+            })
+            .collect()
     }
 
     fn staging_leftovers(s: &Storage) -> Vec<String> {
@@ -1144,17 +988,6 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .filter(|name| name.starts_with(".work-"))
             .collect()
-    }
-
-    /// A crossing that finds no directory at its floor says so in its own
-    /// words, not the runner's.
-    #[test]
-    #[should_panic(
-        expected = "dispute crossing floor is not a readable directory: epoch 0, input 1"
-    )]
-    fn a_crossing_names_its_missing_floor() {
-        let (_handle, s) = setup_storage();
-        let _ = s.begin_crossing(0, 1, [0xA5; 32]);
     }
 
     /// Dispute crossing: accepted, accepted, rejected, then published.
@@ -1166,7 +999,7 @@ mod tests {
         append_inputs(&mut s, 0, 3);
         let hash = s.snapshot_hash(0, 0).unwrap().unwrap();
 
-        let (mut machine, mut batch) = s.begin_crossing(0, 0, hash).unwrap();
+        let (mut machine, mut batch) = s.begin_advances_at(0, 0, hash).unwrap();
         let mut accepted = Digest::new(hash);
         for offset in 0..2 {
             accepted = mutate(&mut machine, offset, 0x40 + offset as u8);
@@ -1207,7 +1040,7 @@ mod tests {
         };
         let before = listing(&s);
 
-        let (mut machine, mut batch) = s.begin_crossing(0, 0, hash).unwrap();
+        let (mut machine, mut batch) = s.begin_advances_at(0, 0, hash).unwrap();
         let accepted = mutate(&mut machine, 0, 0x40);
         machine.increment_input();
         s.rotate_accepted(&mut batch, &mut machine, accepted.into())
@@ -1262,7 +1095,7 @@ mod tests {
     /// Every committed record lands its window-root quartet row:
     /// (epoch, level-0 stride, window height, shift = window), equal
     /// to an independent fold of the record's runs, atomic with the
-    /// batch. A replayed batch absorbs identically (determinism).
+    /// batch.
     #[test]
     fn commit_advances_writes_final_window_roots() {
         for geometry in [
@@ -1285,17 +1118,12 @@ mod tests {
                         u64::try_from(run.repetitions).expect("window-sized"),
                     )
                 }),
-                rollups_machine::window_height(stride),
+                Structure::PRODUCTION.window_height(stride),
             )
             .unwrap()
             .root_hash();
             let quartet = rollups_machine::window_root_quartet(stride, 0, 0);
             assert_eq!(s.quartet_node(&quartet).unwrap(), Some(expected));
-            assert_eq!(
-                s.window_root_count(0, stride, rollups_machine::window_height(stride), 1)
-                    .unwrap(),
-                1
-            );
         }
     }
 
@@ -1321,7 +1149,7 @@ mod tests {
                 let mut builder = MerkleBuilder::default();
                 builder.append_repeated(
                     hash,
-                    1u64 << (crate::engine::constants::LOG2_EPOCH_RULER_SPAN
+                    1u64 << (crate::engine::Structure::PRODUCTION.log2_ruler_span()
                         - geometry.root_stride()),
                 );
                 builder.build().root_hash()
@@ -1643,21 +1471,6 @@ mod tests {
         let _ = s.roll_epoch();
     }
 
-    /// A row missing behind the cursor: the highest index, the boundary and
-    /// the seal all agree, and the plan, which looks for holes from the
-    /// cursor on, never saw it. Only a count of the rows does.
-    #[test]
-    #[should_panic(expected = "2 stored inputs for 3 indexes")]
-    fn roll_refuses_an_epoch_missing_an_input_behind_the_cursor() {
-        let (_handle, mut s) = setup_storage();
-        append_inputs_with_a_hole(&mut s, 1, 2, 1);
-        let (batch, _) = record_mutated_batch(&mut s, 3);
-        s.commit_advances(batch).unwrap();
-        seal(&mut s, 0, 3);
-
-        let _ = s.roll_epoch();
-    }
-
     /// An epoch's first input is the previous seal's bound: an empty epoch
     /// whose seal ends below it would pass a count taken from zero.
     #[test]
@@ -1735,14 +1548,8 @@ mod tests {
             "the failed commit must not move the resume point"
         );
         assert_eq!(
-            s.window_root_count(
-                0,
-                rollups_machine::test_run_stride(),
-                rollups_machine::window_height(rollups_machine::test_run_stride()),
-                3
-            )
-            .unwrap(),
-            0,
+            window_roots(&s, 3),
+            [None; 3],
             "the failed commit must not leave window-root rows"
         );
 

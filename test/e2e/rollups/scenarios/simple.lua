@@ -1,8 +1,6 @@
 require "setup_path"
 
-local Hash = require "cryptography.hash"
 local env = require "test_env"
-
 
 -- Main Execution
 env.spawn_blockchain { env.sample_inputs[1] }
@@ -18,13 +16,10 @@ env.spawn_node()
 -- advance such that epoch 0 is finished
 local sealed_epoch = env.roll_epoch()
 
--- run epoch 1
-local _, sealed = env.run_epoch(sealed_epoch, {
-    -- ustep + reset
-    { hash = Hash.zero, meta_cycle = 1 << 44 }
-}, { env.sample_inputs[1], env.sample_inputs[1], env.sample_inputs[1] })
-
--- With no kills, the eager sybil takes the dispute to its one leaf match,
--- so this smoke also gates that a STEP proof, not a timeout, resolved it.
-assert(#sealed == 1, string.format("expected one sealed leaf match, saw %d", #sealed))
-env.assert_leaf_match_proved(sealed[1].tournament, sealed[1].match_id_hash)
+-- epoch 1: the closing slot (final ustep + ureset) of an idle big cycle,
+-- reached through idle-churn territory, long after input 0 finished. With
+-- no kills the eager sybil takes the dispute to that one leaf match, and
+-- run_steered_epoch requires it sealed there and resolved by a STEP proof,
+-- not a timeout.
+env.run_steered_epoch(sealed_epoch, (1 << 44) - 1,
+    { env.sample_inputs[1], env.sample_inputs[1], env.sample_inputs[1] })

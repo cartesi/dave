@@ -7,7 +7,7 @@
 //! fixtures-style.
 
 use anyhow::Result;
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,54 +18,19 @@ use alloy::sol_types::SolCall;
 use cartesi_machine::constants::rollup::LOG2_MAX_UARCH_CYCLES_PER_MCYCLE;
 use cartesi_sling_node::engine::{
     DisputeSource, EngineConfig, Hashing, Level, MachineStf, Positioner, Quartet, Stf, Structure,
-    TournamentGeometry, constants::LOG2_EPOCH_RULER_SPAN, fold_runs,
+    TournamentGeometry, fold_runs,
 };
 use cartesi_sling_node::machine_runner::DEFAULT_SNAPSHOT_GAP_INPUTS;
 use cartesi_sling_node::merkle::Digest;
 use cartesi_sling_node::storage::{Input as StorageInput, InputId, Seed, Storage, Template};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
-enum BaselineProfile {
-    Echo,
-    Stress,
-}
-
-impl BaselineProfile {
-    fn regeneration_command(self, full: bool) -> &'static str {
-        match (self, full) {
-            (Self::Echo, false) => "just measure",
-            (Self::Echo, true) => "just measure --full",
-            (Self::Stress, false) => "just measure-stress",
-            (Self::Stress, true) => "just measure-stress --full",
-        }
-    }
-
-    fn caveat(self) -> &'static str {
-        match self {
-            Self::Echo => {
-                "Caveats: the echo workload is idle-dominated (it yields almost\n\
-                 immediately), so span replays here exercise the idle-churn path.\n\
-                 Use `just measure-stress --full` for the instruction-heavy synthetic\n\
-                 sample."
-            }
-            Self::Stress => {
-                "Caveats: the stress workload is a synthetic SHA-256 burn with high\n\
-                 instruction density. Its rows are workload-specific samples, not\n\
-                 protocol worst cases or a representative application average."
-            }
-        }
-    }
-}
-
 #[derive(Parser)]
 struct Args {
-    /// Machine template image (built by `just setup-local`).
+    /// Machine template image (built by `just setup-local`): echo for the
+    /// baseline, whose runner rows rely on echo's rejection rule; stress
+    /// for --constants and --node-vs-emulator.
     #[arg(long, default_value = "test/programs/echo/machine-image")]
     machine: PathBuf,
-
-    /// Workload profile used to label baseline report provenance and caveats.
-    #[arg(long, value_enum, default_value = "echo")]
-    profile: BaselineProfile,
 
     /// Write the report here instead of stdout.
     #[arg(long)]
@@ -99,7 +64,7 @@ struct Args {
     hardware_slack: f64,
 
     /// Time a cold leaf join and a deep proof against the emulator doing
-    /// the same work in process: the runbook recipe for the node's
+    /// the same work in process: the recipe for the node's
     /// no-overhead claim (node-architecture.md, performance stance).
     #[arg(long)]
     node_vs_emulator: bool,
@@ -147,13 +112,11 @@ fn main() -> Result<()> {
     let mut report = String::new();
     // Reports record the workload path as given, not canonicalized:
     // absolute session-worktree paths rotted in committed baselines.
-    preamble(&mut report, &args.machine, args.profile, args.full)?;
+    preamble(&mut report, &args.machine, args.full)?;
     bench_level0_fold(&mut report)?;
     bench_snapshot(&mut report, &image, &scratch_root)?;
     bench_clone_loop(&mut report, &image, &scratch_root)?;
-    if args.profile == BaselineProfile::Echo {
-        bench_runner(&mut report, &image, &scratch_root)?;
-    }
+    bench_runner(&mut report, &image, &scratch_root)?;
     bench_atoms(&mut report, &image, &scratch_root)?;
     bench_quartets(&mut report, &image, &scratch_root, args.full)?;
 
@@ -172,7 +135,7 @@ fn emit(report: &str, out: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn preamble(report: &mut String, image: &Path, profile: BaselineProfile, full: bool) -> Result<()> {
+fn preamble(report: &mut String, image: &Path, full: bool) -> Result<()> {
     writeln!(report, "# Measurement baseline")?;
     writeln!(report)?;
     writeln!(
@@ -181,11 +144,21 @@ fn preamble(report: &mut String, image: &Path, profile: BaselineProfile, full: b
          regenerate on the machine that matters and commit the diff. One\n\
          sample per operation - treat entries as order-of-magnitude until\n\
          the harness grows repetitions and percentiles.",
-        profile.regeneration_command(full),
+        if full {
+            "just measure --full"
+        } else {
+            "just measure"
+        },
     )?;
     writeln!(report)?;
     writeln!(report, "Workload: `{}`.", image.display())?;
-    writeln!(report, "{}", profile.caveat())?;
+    writeln!(
+        report,
+        "Caveats: the echo workload is idle-dominated (it yields almost\n\
+         immediately), so span replays here exercise the idle-churn path.\n\
+         Instruction-heavy figures are in constants.md\n\
+         (`just measure-level-constants`, on the stress image)."
+    )?;
     writeln!(
         report,
         "Not yet measured: get_logs probe, RSS per worker, disk breakdown\n\
@@ -379,7 +352,6 @@ fn bench_clone_loop(report: &mut String, image: &Path, scratch_root: &Path) -> R
 /// a checkpoint nothing has read.
 fn bench_runner(report: &mut String, image: &Path, scratch_root: &Path) -> Result<()> {
     use cartesi_sling_node::machine_runner::MachineRunner;
-    use cartesi_sling_node::sync::ShutdownSignal;
 
     const BATCHES: u64 = 4;
     const REJECTED_INDEX: u64 = 2;
@@ -438,7 +410,6 @@ fn bench_runner(report: &mut String, image: &Path, scratch_root: &Path) -> Resul
             Storage::new(&state_dir)?,
             DEFAULT_SNAPSHOT_GAP_INPUTS,
             Duration::ZERO,
-            ShutdownSignal::default(),
         )?;
         let (_, elapsed) = timed(|| runner.process_rollup())?;
         let published = storage.snapshot_hash(0, count)?;
@@ -771,6 +742,8 @@ fn fmt_duration(d: Duration) -> String {
 // region, steady-state input-fed sampling instead of boot,
 // conservative floor rounding instead of floor+1.
 //
+
+const LOG2_EPOCH_RULER_SPAN: u64 = Structure::PRODUCTION.log2_ruler_span();
 
 const BENCH_LOG2STEP: [u64; 3] = [44, 27, 0];
 const BENCH_HEIGHT: [u64; 3] = [
@@ -1206,7 +1179,7 @@ fn constants_report(
     Ok(())
 }
 
-/// The runbook recipe behind the node's claim that it adds no overhead
+/// The recipe behind the node's claim that it adds no overhead
 /// over the emulator (node-architecture.md, performance stance): two
 /// dispute actions at the heaviest placement the snapshot gap allows, each
 /// timed against the emulator doing the same work in process.
@@ -1637,49 +1610,5 @@ mod versus {
         let mut source = DisputeSource::on_store(Storage::new(state)?, EPOCH)?;
         let proof = source.prove_transition(position, pre, post)?;
         Ok(json!({ "proof_bytes": proof.len() }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn baseline_profile_is_selected_from_the_cli() {
-        let args = Args::try_parse_from(["measure", "--profile", "stress"]).unwrap();
-
-        assert_eq!(args.profile, BaselineProfile::Stress);
-    }
-
-    #[test]
-    fn checked_in_baseline_preambles_match_the_renderer() -> Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let fixtures = [
-            (
-                BaselineProfile::Echo,
-                false,
-                "test/programs/echo/machine-image",
-                "docs/measurements/measurements.md",
-            ),
-            (
-                BaselineProfile::Stress,
-                true,
-                "test/programs/stress/machine-image",
-                "docs/measurements/measurements-stress.md",
-            ),
-        ];
-
-        for (profile, full, image, fixture) in fixtures {
-            let mut expected = String::new();
-            preamble(&mut expected, Path::new(image), profile, full)?;
-            let actual = fs::read_to_string(root.join(fixture))?;
-
-            assert!(
-                actual.starts_with(&expected),
-                "{fixture} has stale generated preamble prose"
-            );
-        }
-
-        Ok(())
     }
 }

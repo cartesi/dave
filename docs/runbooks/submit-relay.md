@@ -3,10 +3,12 @@
 This runbook qualifies a relay for the node's
 `--blockchain-http-submit-endpoint`: it states what the relay must do and
 why, measures a candidate with `cast` and a dedicated key, and keeps the dated
-results. The node requires a relay only once one passes here
-([node-architecture.md](../node-architecture.md), Mutation scheduling); until
-then it recommends one and warns at startup without one. Rerun it when a
-relay announces a change and before a release that recommends one.
+results. The node recommends a relay on L1 as cost protection against paid
+reverts, and logs at startup without one
+([node-architecture.md](../node-architecture.md), Mutation scheduling); since
+each hold draws on the dispute's clock past G, a relay that frees a held
+nonce quickly is preferred. Rerun it when a relay announces a change and
+before a release.
 
 No node code takes part. What the lane does with each answer a relay can give
 is pinned by the tests in `cartesi-rollups/node/src/provider.rs`; what is
@@ -204,8 +206,8 @@ G, even with a retention setting, record R and price its draw on C.
 ## When a relay misbehaves
 
 Behind a relay, the epoch manager's ERROR that a call has been planned for
-some minutes without landing, naming a last verdict rather than a revert at
-latest, means the relay holds, drops or refuses the sends. Its WARN that a
+some minutes without landing, naming a last verdict rather than a failed
+estimate, means the relay holds, drops or refuses the sends. Its WARN that a
 transaction got no answer from the submit endpoint means the relay is
 unreachable, and its ERROR "failed to submit" carries the relay's rejection.
 The page names the newest send at the stuck nonce, a call that still
@@ -226,8 +228,9 @@ the endpoint's answer to that newest send (`SendVerdict` in
   the endpoint's text, and a bare "transaction underpriced" there is a
   full pool or a minimum tip, another condition than `Outbid`.
 
-The seventh verdict, `Reverts`, is never the page's: such a call was not
-sent, and the ERROR reads "it reverts at latest" in the verdict's place.
+The seventh verdict, `NotSent`, is never the page's: such a call was not
+sent, and the ERROR reads "its estimate at latest fails" in the verdict's
+place.
 
 A hold looks like the latest nonce staying at the named one while the named
 hash is UNKNOWN, or PENDING without a simError, on the relay's status page

@@ -97,9 +97,9 @@ function Dave:new(machine_path, app_address, sender, sleep_duration, snapshot_ga
     return n
 end
 
--- Restart support: kill sends a raw signal (SIGKILL by default - WAL
--- recovery and half-written state are the subject, so no graceful
--- shutdown), respawn relaunches the node over the surviving _state/.
+-- Restart support: kill sends a raw signal (SIGKILL by default: WAL
+-- recovery and half-written state are the subject), respawn relaunches
+-- the node over the surviving _state/.
 
 function Dave:kill(signal)
     signal = signal or 9
@@ -111,8 +111,58 @@ function Dave:kill(signal)
     self._handle = nil
 end
 
+-- The exited node stays a zombie until close() reaps it.
+local function exited(pid)
+    local ps <close> = assert(io.popen(string.format("ps -o stat= -p %d 2>/dev/null", pid)))
+    local stat = ps:read("a")
+    return not stat:find("%S") or stat:find("Z") ~= nil
+end
+
+-- The node's line that its stop-signal handlers exist (src/lib.rs).
+local LISTENING = "Listening for stop signals"
+
+-- A stop is a crash that exits 0: on SIGTERM the node ends at once,
+-- whatever its workers are doing, with status 0. Nothing else tests that
+-- at the process boundary, where it depends on main ending the process
+-- itself (src/main.rs). A node still alive after `limit` seconds fails the
+-- scenario here instead of hanging it in close().
+--
+-- During startup a SIGTERM takes the default action, which is correct and
+-- is not an exit 0, so the stop first waits for this process to say it
+-- listens. A node that dies in startup fails here.
+function Dave:stop(limit)
+    limit = limit or 5
+    local handle = assert(self._handle, "node is not running")
+    local listening, offset = nil, self._spawn_offset
+    while not listening do
+        listening, offset = self:find_log(LISTENING, offset)
+        if not listening then
+            assert(not exited(handle.pid), "the node exited before it listened for stop signals")
+            time.sleep_ms(50)
+        end
+    end
+    print(string.format("[Dave] kill -15 %d", handle.pid))
+    os.execute(string.format("kill -15 %d", handle.pid))
+    local started = os.time()
+    while not exited(handle.pid) do
+        if os.time() - started > limit then
+            os.execute(string.format("kill -9 %d", handle.pid))
+            error(string.format("the node was still running %d s after SIGTERM", limit))
+        end
+        time.sleep_ms(50)
+    end
+    handle.stopped = true
+    local _, how, code = handle.reader:close()
+    self._handle = nil
+    assert(how == "exit" and code == 0,
+        string.format("SIGTERM ended the node by %s %s, not by exit 0", how, code))
+end
+
 function Dave:respawn()
     assert(not self._handle, "node is already running")
+    -- Where this process's lines start in the appended log.
+    local log <close> = io.open(self.log_path, "r")
+    self._spawn_offset = log and log:seek("end") or 0
     self._handle = start_dave_node(table.unpack(self._spawn_args))
 end
 

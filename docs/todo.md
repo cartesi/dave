@@ -12,7 +12,8 @@ carry no backlog (reviews/README.md).
   changed); the per-input compute contract
   and the worst-case leaf proof plus fallback latency (CF-01, one shared
   `G` for both landings) follow from it, and re-measure the heaviest
-  instruction's usteps while there. Time one root response and one leaf
+  instruction's usteps and rerun `just measure-node-vs-emulator` (last run
+  on v0.22) while there. Time one root response and one leaf
   build while a runner batch of stress inputs runs (the two share cores with
   no priority), and count one re-preparation of a leaf proof still pending
   at the next tick in the fallback latency. Measure on Linux XFS on a cloud
@@ -35,7 +36,10 @@ carry no backlog (reviews/README.md).
 - On the release candidate's staging, the first on two levels, stop and
   restart the node mid leaf build: three-level releases never took the
   span-by-span, resumable tall build, which only the spec and engine-machine
-  tests exercise. Take a dispute there through the height-38 leaf seal (an
+  tests exercise. Record how long the restart takes from the process start
+  to the first action sent (startup, the refold of the tournament's logs,
+  re-preparation): the case for stopping as a crash rests on it staying
+  well under `G`, and it is unmeasured. Take a dispute there through the height-38 leaf seal (an
   even height, so commitment two seals), the step proof and settlement, since
   nothing has run the canonical table node-against-chain. Run it on Linux XFS
   with `reflink=1`, operated from the README by someone who did not write the
@@ -109,25 +113,20 @@ carry no backlog (reviews/README.md).
   (dimensioning.md, prt-delay-bound.md)
 - Take the contracts' composition contract for the honest node
   (reviews/2026-10-13-prt-cyber-verification/HONEST-NODE-CONTRACT.md) as
-  the node campaign's brief: the revert-protecting endpoint as required once
-  a relay passes runbooks/submit-relay.md, superseding a pending transaction
-  only if no relay operators use frees a held nonce within G, planning the
-  timeout claim when the opponent's leaf clock cannot outlive the proof, and
-  the two planner leads recorded there. (node-architecture.md)
-- Qualify Flashbots Protect (default and `/fast`) and MEV Blocker
-  `/noreverts` on mainnet with a small dedicated funded key, record the results and
-  update the node README's candidate list: no relay is measured yet.
-  (runbooks/submit-relay.md)
+  the node campaign's brief: planning the timeout claim when the opponent's
+  leaf clock cannot outlive the proof, and the two planner leads recorded
+  there. (node-architecture.md)
+- Find a relay with a short hold or same-nonce admission, so that the L1
+  cost protection the node recommends draws nothing on C: qualify Flashbots
+  Protect (default and `/fast`, with `blockRange`) and MEV Blocker
+  `/noreverts` on mainnet with a small dedicated funded key, record the
+  results and update the node README's candidate list: no relay is measured
+  yet. (runbooks/submit-relay.md)
 - Have the node say when it is falling behind. The runner logs its rate and
   its backlog with no verdict. With a sealed epoch whose root the node has
   not joined, compare the time the backlog takes at that rate with the time
   left before the root's closure, and log an error once the first exceeds
   the second. (detection.md, node-architecture.md)
-- Have the node check its signer against a whole dispute's funding before a
-  batch is due. It logs an error only on a tick whose batch reserves more
-  than the signer holds, so a balance that covers a root join and not a
-  dispute shows once the dispute's clock runs. (detection.md,
-  cartesi-rollups/node/README.md)
 
 ## Contracts and assurance
 

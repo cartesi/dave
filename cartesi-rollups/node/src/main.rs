@@ -5,10 +5,10 @@ use cartesi_sling_node::{args::NodeConfig, fatal, run};
 
 use env_logger::Env;
 use log::{error, info};
-use std::process::ExitCode;
+use std::io::Write;
 
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn main() {
     env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
     // A panic in any thread reaches the log as an ERROR record when it
     // happens; the default hook still prints it, with any backtrace. One
@@ -36,11 +36,21 @@ async fn main() -> ExitCode {
         run(config).await
     }
     .await;
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
+    let code = match result {
+        Ok(()) => 0,
         Err(e) => {
             error!("{e:#}");
-            ExitCode::from(fatal::exit_code(&e))
+            fatal::exit_code(&e)
         }
-    }
+    };
+
+    // The workers are still running, the runner possibly inside the
+    // emulator: dropping the runtime would wait on the runner's blocking
+    // thread forever, and std::process::exit would run C++ and OpenMP
+    // teardown under running threads. So the process ends as SIGKILL
+    // would, which the node survives by design.
+    log::logger().flush();
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    unsafe { libc::_exit(code.into()) }
 }

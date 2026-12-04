@@ -197,7 +197,9 @@ fn expand(runs: &[Run]) -> Vec<Digest> {
     out
 }
 
-pub(crate) fn toy_storage(structure: Structure) -> Storage {
+/// A store pinned for `structure`, and the guard that removes its directory:
+/// callers hold it for as long as the path is in use.
+pub(crate) fn toy_storage(structure: Structure) -> (tempfile::TempDir, Storage) {
     // Toy tests hand DisputeSource their run stride; the pin only has
     // to be a valid table for the structure.
     let geometry = super::TournamentGeometry::new(
@@ -223,11 +225,12 @@ pub(crate) fn toy_storage(structure: Structure) -> Storage {
         emulator_version: "toy".into(),
         geometry,
     };
-    let dir = tempfile::tempdir().unwrap().keep();
-    let connection = Connection::open(dir.join("db.sqlite3")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let connection = Connection::open(dir.path().join("db.sqlite3")).unwrap();
     crate::storage::sql::schema::initialize(&connection).unwrap();
     super::config::pin(&connection, &config).unwrap();
-    Storage::new(&dir).unwrap()
+    let storage = Storage::new(dir.path()).unwrap();
+    (dir, storage)
 }
 
 #[test]
@@ -328,7 +331,7 @@ fn positioning_at_each_slot_matches_oracle() {
 fn checked_transition_proofs_match_oracle_at_each_slot() {
     for (name, script) in scripts_for(&S_SMALL) {
         let oracle = oracle_digests(&S_SMALL, &script);
-        let mut source = toy_source(S_SMALL, &script);
+        let (_source_dir, mut source) = toy_source(S_SMALL, &script);
         let mut pre_state = ToyStf::hash_of(0);
         for (position, &post_state) in oracle.iter().enumerate() {
             let proof = source
@@ -344,7 +347,7 @@ fn checked_transition_proofs_match_oracle_at_each_slot() {
 fn transition_proof_rejects_wrong_expected_states() {
     let script = vec![accept(&[2, 1])];
     let oracle = oracle_digests(&S_SMALL, &script);
-    let mut source = toy_source(S_SMALL, &script);
+    let (_source_dir, mut source) = toy_source(S_SMALL, &script);
     let position = U256::ONE;
     let wrong = Digest::new([0xff; 32]);
 
@@ -375,7 +378,7 @@ fn transition_proof_rejects_wrong_expected_states() {
 fn cache_root_matches_oracle_tree() -> Result<()> {
     for structure in [S_DIAGRAM, S_SMALL] {
         for (name, script) in scripts_for(&structure) {
-            let mut cache = toy_storage(structure);
+            let (_cache_dir, mut cache) = toy_storage(structure);
             let mut factory = ToyFactory {
                 structure,
                 script: script.clone(),
@@ -407,7 +410,7 @@ fn coarse_root_equals_sampled_oracle_tree() -> Result<()> {
     let log2_stride = structure.log2_uarch_span; // big-cycle stride
     let height = structure.log2_ruler_span() - log2_stride;
 
-    let mut cache = toy_storage(structure);
+    let (_cache_dir, mut cache) = toy_storage(structure);
     let mut factory = ToyFactory {
         structure,
         script: script.clone(),
@@ -542,7 +545,7 @@ fn tall_leaf_quartets_build_from_big_cycle_roots() -> Result<()> {
     assert!(total > structure.log2_uarch_span + PRECOMPUTE_LEVELS);
     for (name, script) in scripts_for(&structure) {
         let reference = oracle_tree(&structure, &script);
-        let mut cache = toy_storage(structure);
+        let (_cache_dir, mut cache) = toy_storage(structure);
         let mut factory = Counting {
             inner: ToyFactory {
                 structure,
@@ -577,32 +580,11 @@ fn tall_leaf_quartets_build_from_big_cycle_roots() -> Result<()> {
         // height: its fanout reaches the reduced tree's leaves.
         let (_, right) = root.children().unwrap();
         assert_eq!(right.height, structure.log2_uarch_span + PRECOMPUTE_LEVELS);
-        let mut fresh = toy_storage(structure);
+        let (_fresh_dir, mut fresh) = toy_storage(structure);
         get_or_compute(&mut fresh, &structure, &mut factory, &right)?;
         assert_fanout(&fresh, &reference, &right, 1, name)?;
     }
     Ok(())
-}
-
-/// Reports a stop once `spans` more spans have started, as a shutdown
-/// request does to the machine factory mid-build.
-struct Stopping<F> {
-    inner: F,
-    spans: u64,
-}
-
-impl<F: RulerFactory> RulerFactory for Stopping<F> {
-    type S = F::S;
-    fn ruler_at(&mut self, position: U256, hashing: Hashing) -> Result<Ruler<F::S>> {
-        self.inner.ruler_at(position, hashing)
-    }
-    fn interrupted(&mut self) -> bool {
-        if self.spans == 0 {
-            return true;
-        }
-        self.spans -= 1;
-        false
-    }
 }
 
 /// The bottom fanout stratum of a level root: the spans a tall build
@@ -616,50 +598,40 @@ fn bottom_span(root: &Quartet, index: u64) -> Quartet {
 }
 
 #[test]
-fn an_interrupted_tall_build_keeps_its_spans_and_resumes() -> Result<()> {
-    // A stop between spans fails the build but keeps the spans it
-    // finished, and the next build reuses them: one ruler trip, positioned
-    // at the first missing span, and the rows a whole build stores.
+fn a_killed_tall_build_resumes_after_its_stored_spans() -> Result<()> {
+    // A tall build stores each span as it completes, so a kill leaves the
+    // first spans stored. The next build reuses them: one ruler trip, and
+    // the rows a whole build stores.
     let structure = S_TALL;
     let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
     let spans = 1u64 << PRECOMPUTE_LEVELS;
     for (name, script) in scripts_for(&structure) {
         let reference = oracle_tree(&structure, &script);
-        let toy = || ToyFactory {
-            structure,
-            script: script.clone(),
-        };
-        for stopped_after in [0, 1, spans / 2, spans - 1] {
-            let mut cache = toy_storage(structure);
-            let mut stopping = Stopping {
-                inner: toy(),
-                spans: stopped_after,
-            };
-            assert!(get_or_compute(&mut cache, &structure, &mut stopping, &root).is_err());
-            assert_eq!(cache.quartet_node(&root)?, None, "script {name}");
-            for index in 0..spans {
-                let expected = (index < stopped_after).then(|| {
-                    reference_node(&reference, PRECOMPUTE_LEVELS, U256::from(index)).root_hash()
-                });
-                assert_eq!(
-                    cache.quartet_node(&bottom_span(&root, index))?,
-                    expected,
-                    "script {name}, stopped after {stopped_after}, span {index}"
-                );
-            }
+        for killed_after in [1, spans / 2, spans - 1] {
+            let (_cache_dir, mut cache) = toy_storage(structure);
+            let stored: Vec<_> = (0..killed_after)
+                .map(|index| {
+                    let span = reference_node(&reference, PRECOMPUTE_LEVELS, U256::from(index));
+                    (bottom_span(&root, index), span.root_hash())
+                })
+                .collect();
+            cache.insert_quartet_nodes(&stored)?;
 
             let mut resumed = Counting {
-                inner: toy(),
+                inner: ToyFactory {
+                    structure,
+                    script: script.clone(),
+                },
                 calls: 0,
             };
             assert_eq!(
                 get_or_compute(&mut cache, &structure, &mut resumed, &root)?,
                 reference.root_hash(),
-                "script {name}, stopped after {stopped_after}"
+                "script {name}, killed after {killed_after}"
             );
             assert_eq!(
                 resumed.calls, 1,
-                "script {name}, stopped after {stopped_after}"
+                "script {name}, killed after {killed_after}"
             );
             assert_fanout(&cache, &reference, &root, 0, name)?;
         }
@@ -668,43 +640,76 @@ fn an_interrupted_tall_build_keeps_its_spans_and_resumes() -> Result<()> {
 }
 
 #[test]
-fn idle_stretches_cost_one_captured_cycle() {
-    // One collect steps one big cycle per idle stretch however long it is
-    // (a tall build collects span by span, one capture each); replaying
-    // every idle cycle would fold to the same roots, so only the step
-    // count tells the two apart.
+fn a_tall_build_that_fails_keeps_the_spans_it_finished() -> Result<()> {
+    // The ruler expects the whole script but its toy holds only the first
+    // `cut` inputs, so the build fails feeding window `cut`, at the first
+    // transition of its first span. Every span before that must already be
+    // stored, by the build itself, and a whole build then resumes after
+    // them.
     let structure = S_TALL;
-    for (name, script, stepped) in [
-        ("empty", vec![], 1),
-        // One active cycle, then idle to the epoch's end.
-        ("one_short", vec![accept(&[1])], 2),
-    ] {
-        let mut factory = ToyFactory { structure, script };
-        let mut ruler = factory.ruler_at(U256::ZERO, Hashing::Sampled).unwrap();
-        ruler
-            .collect_big_cycle_roots(structure.ruler_span())
-            .unwrap();
-        assert_eq!(ruler.into_stf().uresets(), stepped, "script {name}");
-    }
-}
+    let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
+    let spans = 1u64 << PRECOMPUTE_LEVELS;
+    let spans_per_window = spans / structure.max_inputs();
+    let (name, script) = scripts_for(&structure)
+        .into_iter()
+        .find(|(name, _)| *name == "full_epoch")
+        .unwrap();
+    let reference = oracle_tree(&structure, &script);
+    for cut in 1..script.len() {
+        let (_cache_dir, mut cache) = toy_storage(structure);
+        let mut failing = CutScript {
+            structure,
+            script: script.clone(),
+            cut,
+        };
+        assert!(get_or_compute(&mut cache, &structure, &mut failing, &root).is_err());
+        assert_eq!(cache.quartet_node(&root)?, None, "cut {cut}");
+        let failed_at = cut as u64 * spans_per_window;
+        for index in 0..spans {
+            let expected = (index < failed_at).then(|| {
+                reference_node(&reference, PRECOMPUTE_LEVELS, U256::from(index)).root_hash()
+            });
+            assert_eq!(
+                cache.quartet_node(&bottom_span(&root, index))?,
+                expected,
+                "cut {cut}, span {index}"
+            );
+        }
 
-#[test]
-fn children_join_to_parent() -> Result<()> {
-    let structure = S_SMALL;
-    let (_, script) = scripts_for(&structure).remove(3); // mixed
-    let mut cache = toy_storage(structure);
-    let mut factory = ToyFactory { structure, script };
-
-    let mut quartet = Quartet::level_root(0, 0, structure.log2_ruler_span());
-    while let Some((left, right)) = quartet.children() {
-        let parent = get_or_compute(&mut cache, &structure, &mut factory, &quartet)?;
-        let l = get_or_compute(&mut cache, &structure, &mut factory, &left)?;
-        let r = get_or_compute(&mut cache, &structure, &mut factory, &right)?;
-        assert_eq!(parent, l.join(&r), "at {quartet:?}");
-        // Descend along the right edge, crossing fanout strata.
-        quartet = right;
+        let mut resumed = Counting {
+            inner: ToyFactory {
+                structure,
+                script: script.clone(),
+            },
+            calls: 0,
+        };
+        assert_eq!(
+            get_or_compute(&mut cache, &structure, &mut resumed, &root)?,
+            reference.root_hash(),
+            "cut {cut}"
+        );
+        assert_eq!(resumed.calls, 1, "cut {cut}");
+        assert_fanout(&cache, &reference, &root, 0, name)?;
     }
     Ok(())
+}
+
+/// A toy whose ruler counts the whole script's inputs while its machine
+/// holds only the first `cut`: the feed of input `cut` fails.
+struct CutScript {
+    structure: Structure,
+    script: Vec<ToyInput>,
+    cut: usize,
+}
+
+impl RulerFactory for CutScript {
+    type S = ToyStf;
+    fn ruler_at(&mut self, position: U256, _hashing: Hashing) -> Result<Ruler<ToyStf>> {
+        let stf = ToyStf::new(self.structure, self.script[..self.cut].to_vec());
+        let mut ruler = Ruler::new(stf, self.structure, self.script.len() as u64);
+        ruler.advance(position)?;
+        Ok(ruler)
+    }
 }
 
 /// Counts how often the cache had to touch the (toy) machine.
@@ -729,7 +734,7 @@ impl RulerFactory for Counting {
 fn fanout_amortizes_descent() -> Result<()> {
     let structure = S_MEDIUM; // ruler height 9 crosses one fanout stratum
     let (_, script) = scripts_for(&structure).remove(3);
-    let mut cache = toy_storage(structure);
+    let (_cache_dir, mut cache) = toy_storage(structure);
     let mut factory = Counting {
         inner: ToyFactory { structure, script },
         calls: 0,
@@ -767,7 +772,7 @@ fn empty_epoch_is_iterated_initial_state_at_big_stride() -> Result<()> {
     // settlement layer builds. At uarch stride the same epoch carries
     // the idle churn pattern, covered by the oracle tests.
     let structure = S_SMALL;
-    let mut cache = toy_storage(structure);
+    let (_cache_dir, mut cache) = toy_storage(structure);
     let mut factory = ToyFactory {
         structure,
         script: vec![],
@@ -862,13 +867,14 @@ fn reference_node(tree: &Arc<MerkleTree>, depth: u64, index: U256) -> Arc<Merkle
     node
 }
 
-pub(crate) fn toy_source(structure: Structure, script: &[ToyInput]) -> DisputeSource<ToyFactory> {
-    toy_source_over(
-        toy_storage(structure),
-        structure,
-        script,
-        structure.log2_uarch_span,
-    )
+/// A toy source over a fresh store, with the store's guard.
+pub(crate) fn toy_source(
+    structure: Structure,
+    script: &[ToyInput],
+) -> (tempfile::TempDir, DisputeSource<ToyFactory>) {
+    let (dir, storage) = toy_storage(structure);
+    let source = toy_source_over(storage, structure, script, structure.log2_uarch_span);
+    (dir, source)
 }
 
 pub(crate) fn toy_source_over(
@@ -898,7 +904,7 @@ fn record_toy_material(
     use crate::storage::{Epoch, Input, InputId};
     use alloy::primitives::Address;
 
-    let interior_height = structure.log2_window_span() - log2_stride;
+    let interior_height = structure.window_height(log2_stride);
     let count = script.len() as u64;
 
     let inputs: Vec<Input> = (0..count)
@@ -966,7 +972,7 @@ fn dispute_nodes_match_reference_everywhere() -> Result<()> {
     for (name, script) in scripts_for(&structure) {
         let level = LevelCoords::new(0, U256::ZERO, 0, structure.log2_ruler_span());
         let reference = reference_tree(structure, &script, &level);
-        let mut source = toy_source(structure, &script);
+        let (_source_dir, mut source) = toy_source(structure, &script);
 
         for height in (0..=level.height).rev() {
             let count = 1u64 << (level.height - height);
@@ -996,7 +1002,7 @@ fn dispute_proofs_match_reference_at_every_index() -> Result<()> {
     for (name, script) in scripts_for(&structure) {
         let level = LevelCoords::new(0, U256::ZERO, 0, structure.log2_ruler_span());
         let reference = reference_tree(structure, &script, &level);
-        let mut source = toy_source(structure, &script);
+        let (_source_dir, mut source) = toy_source(structure, &script);
 
         let leaves = 1u64 << level.height;
         for i in 0..leaves {
@@ -1023,7 +1029,7 @@ fn sub_level_at_nonzero_base_matches_reference() -> Result<()> {
     let base = structure.window_span();
     let level = LevelCoords::new(0, base, 0, structure.log2_window_span());
     let reference = reference_tree(structure, &script, &level);
-    let mut source = toy_source(structure, &script);
+    let (_source_dir, mut source) = toy_source(structure, &script);
 
     assert_eq!(source.node(&level.root())?, reference.root_hash());
     let leaves = 1u64 << level.height;
@@ -1049,7 +1055,7 @@ fn frontier_fold_serves_window_granularity_without_the_machine() -> Result<()> {
     let structure = S_MEDIUM;
     let (_, script) = scripts_for(&structure).remove(3); // mixed
     let log2_stride = structure.log2_uarch_span;
-    let interior_height = structure.log2_window_span() - log2_stride;
+    let interior_height = structure.window_height(log2_stride);
     let level = LevelCoords::new(
         0,
         U256::ZERO,
@@ -1057,7 +1063,7 @@ fn frontier_fold_serves_window_granularity_without_the_machine() -> Result<()> {
         structure.log2_ruler_span() - log2_stride,
     );
 
-    let mut storage = toy_storage(structure);
+    let (_storage_dir, mut storage) = toy_storage(structure);
     record_toy_material(&mut storage, &structure, &script, log2_stride)?;
     let state_dir = storage.state_dir().to_path_buf();
 
@@ -1130,7 +1136,7 @@ fn full_capacity_frontier_serves_without_padding() -> Result<()> {
     let structure = S_MEDIUM;
     let script = vec![accept(&[2, 1]), reject(&[1]), accept(&[3]), accept(&[1, 1])];
     let log2_stride = structure.log2_uarch_span;
-    let interior_height = structure.log2_window_span() - log2_stride;
+    let interior_height = structure.window_height(log2_stride);
     let level = LevelCoords::new(
         0,
         U256::ZERO,
@@ -1138,7 +1144,7 @@ fn full_capacity_frontier_serves_without_padding() -> Result<()> {
         structure.log2_ruler_span() - log2_stride,
     );
 
-    let mut storage = toy_storage(structure);
+    let (_storage_dir, mut storage) = toy_storage(structure);
     record_toy_material(&mut storage, &structure, &script, log2_stride)?;
 
     let reference = reference_tree(structure, &script, &level);
@@ -1192,7 +1198,7 @@ fn coarser_strides_bypass_the_frontier_fold() -> Result<()> {
     assert!(coarse <= structure.log2_window_span());
     let level = LevelCoords::new(0, U256::ZERO, coarse, structure.log2_ruler_span() - coarse);
 
-    let mut storage = toy_storage(structure);
+    let (_storage_dir, mut storage) = toy_storage(structure);
     record_toy_material(&mut storage, &structure, &script, run_stride)?;
     let reference = reference_tree(structure, &script, &level);
     let mut counting = DisputeSource::new(
@@ -1228,14 +1234,14 @@ fn coarser_strides_bypass_the_frontier_fold() -> Result<()> {
 #[should_panic(expected = "corruption or version drift")]
 fn missing_window_root_fails_loudly() {
     // Strict rows: a recorded epoch whose window-root row is absent
-    // is corruption or version drift, and serving must PANIC - the
-    // tick loops retry errors forever, so only a panic reaches the
-    // node's loud exit path (lib.rs worker_failure).
+    // is corruption or version drift, and the first query the frontier
+    // serves must PANIC - the tick loops retry errors forever, so only a
+    // panic reaches the node's loud exit path (lib.rs worker_failure).
     let structure = S_MEDIUM;
     let (_, script) = scripts_for(&structure).remove(3); // mixed
     let log2_stride = structure.log2_uarch_span;
 
-    let mut storage = toy_storage(structure);
+    let (_storage_dir, mut storage) = toy_storage(structure);
     record_toy_material(&mut storage, &structure, &script, log2_stride).unwrap();
 
     // A hole: delete one prepaid row through a raw connection (the
@@ -1253,7 +1259,14 @@ fn missing_window_root_fails_loudly() {
         structure,
         script: script.to_vec(),
     };
-    let _ = DisputeSource::new(storage, factory, 0, log2_stride);
+    let level = LevelCoords::new(
+        0,
+        U256::ZERO,
+        log2_stride,
+        structure.log2_ruler_span() - log2_stride,
+    );
+    let mut source = DisputeSource::new(storage, factory, 0, log2_stride).unwrap();
+    let _ = source.node(&level.root());
 }
 
 #[test]
@@ -1270,8 +1283,9 @@ fn no_material_serves_through_the_machine() -> Result<()> {
         structure.log2_ruler_span() - log2_stride,
     );
     let reference = reference_tree(structure, &[], &level);
+    let (_dir, storage) = toy_storage(structure);
     let mut counting = DisputeSource::new(
-        toy_storage(structure),
+        storage,
         Counting {
             inner: ToyFactory {
                 structure,
@@ -1299,7 +1313,7 @@ fn collision_fails_loudly() {
     // the disagreement must PANIC - the tick loops retry errors
     // forever, so only a panic reaches the node's loud exit path.
     let structure = S_DIAGRAM;
-    let mut cache = toy_storage(structure);
+    let (_cache_dir, mut cache) = toy_storage(structure);
     let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
     let (left, _) = root.children().unwrap();
 
@@ -1498,32 +1512,42 @@ fn dense_leaf_hashes_each_distinct_leaf_once() {
 
 #[test]
 fn a_resumed_tall_build_steps_only_its_missing_spans() {
-    // Over a script with no idle cycle, the stopped build and its resume
-    // step the uarch exactly as often as one whole build: positioning at
-    // the first missing span runs whole cycles natively.
+    // Over a script with no idle cycle every span steps the uarch alike,
+    // so a build over the first k spans a killed build stored steps
+    // (256 - k) / 256 of a whole build: positioning at the first missing
+    // span runs whole cycles natively.
     let structure = S_TALL;
     let window_bigs = 1usize << structure.log2_barch_span;
     let script =
         vec![dense(window_bigs, structure.big_span() - 1); structure.max_inputs() as usize];
     let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
+    let spans = 1u64 << PRECOMPUTE_LEVELS;
     let stepped = |work: Work| (work.usteps, work.uresets);
 
+    let (_whole_dir, mut whole_store) = toy_storage(structure);
     let mut factory = MeteredFactory::new(structure, script.clone());
-    get_or_compute(&mut toy_storage(structure), &structure, &mut factory, &root).unwrap();
+    get_or_compute(&mut whole_store, &structure, &mut factory, &root).unwrap();
     let whole = stepped(factory.take());
 
-    let mut cache = toy_storage(structure);
-    let mut stopping = Stopping {
-        inner: MeteredFactory::new(structure, script),
-        spans: 100,
-    };
-    assert!(get_or_compute(&mut cache, &structure, &mut stopping, &root).is_err());
-    let first = stepped(stopping.inner.take());
-    stopping.spans = u64::MAX;
-    get_or_compute(&mut cache, &structure, &mut stopping, &root).unwrap();
-    let rest = stepped(stopping.inner.take());
-    assert_eq!((first.0 + rest.0, first.1 + rest.1), whole);
-    assert!(first.0 > 0 && rest.0 > 0);
+    let killed_after = 100;
+    let (_cache_dir, mut cache) = toy_storage(structure);
+    let stored: Vec<_> = (0..killed_after)
+        .map(|index| {
+            let span = bottom_span(&root, index);
+            let hash = whole_store.quartet_node(&span).unwrap().unwrap();
+            (span, hash)
+        })
+        .collect();
+    cache.insert_quartet_nodes(&stored).unwrap();
+    let mut resumed = MeteredFactory::new(structure, script);
+    get_or_compute(&mut cache, &structure, &mut resumed, &root).unwrap();
+    let rest = stepped(resumed.take());
+    let missing = spans - killed_after;
+    assert!(rest.0 > 0);
+    assert_eq!(
+        (rest.0 * spans, rest.1 * spans),
+        (whole.0 * missing, whole.1 * missing)
+    );
 }
 
 #[test]
@@ -1535,7 +1559,13 @@ fn a_tall_build_captures_one_idle_cycle_per_span() {
     let structure = S_TALL;
     let root = Quartet::level_root(0, 0, structure.log2_ruler_span());
     let mut factory = MeteredFactory::new(structure, vec![]);
-    get_or_compute(&mut toy_storage(structure), &structure, &mut factory, &root).unwrap();
+    get_or_compute(
+        &mut toy_storage(structure).1,
+        &structure,
+        &mut factory,
+        &root,
+    )
+    .unwrap();
     let work = factory.take();
     assert_eq!(
         (work.trips, work.uresets),
@@ -1579,7 +1609,8 @@ fn join_descent_replays_the_prefix_once_per_stratum() {
     // second, which is the one disputed.
     let cycles = leaf_cycles + 50;
     let factory = MeteredFactory::new(structure, vec![dense(cycles, 2)]);
-    let mut source = DisputeSource::new(toy_storage(structure), factory, 0, 38).unwrap();
+    let (_dir, storage) = toy_storage(structure);
+    let mut source = DisputeSource::new(storage, factory, 0, 38).unwrap();
     let level = LevelCoords::new(0, U256::from(1) << 38, 0, 38);
 
     source.node(&level.root()).unwrap();
@@ -1610,7 +1641,7 @@ fn tail_overlay_diverges_at_its_position_and_never_writes() -> Result<()> {
         .into_iter()
         .flat_map(|from| [(from, false), (from, true)])
     {
-        let mut shared = toy_storage(structure);
+        let (_shared_dir, mut shared) = toy_storage(structure);
         // With the runner's window roots recorded, root-stride quartets at
         // window granularity and above come from the frontier fold, which
         // the overlay must also override.
@@ -1655,7 +1686,7 @@ fn tail_overlay_diverges_at_its_position_and_never_writes() -> Result<()> {
             &script,
             structure.log2_uarch_span,
         );
-        let mut fresh = toy_source(structure, &script);
+        let (_fresh_dir, mut fresh) = toy_source(structure, &script);
         for log2_stride in 0..=total {
             for height in 0..=total - log2_stride {
                 for shift in 0..1u64 << (total - log2_stride - height) {

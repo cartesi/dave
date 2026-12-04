@@ -148,8 +148,8 @@ with the emulator's collector, as the CLI does, so those leaves and the
 corpus's are also built with the node's stepped reference,
 `bulk_and_stepped_leaf_runs_agree`
 compares the two per big cycle, and `uarch_bundles_reduce_to_the_unbundled_leaves`
-ties the collector's bundling to the node's Merkle assembly. The sling
-differential chain (toy spec, reference collector, prototype fixtures)
+ties the collector's bundling to the node's Merkle assembly. The toy spec
+(`engine/spec.rs`), a literal oracle at every position of tiny structures,
 mitigates from the other side.
 
 ## Hardened primitives (2026-07-16)
@@ -172,9 +172,9 @@ harness itself. Each rule below closes a reproduced harness failure:
   account 1 is the harness sender's. Two senders on one account wedge on
   nonces.
 - `just test-kms` preflights docker (script/ensure-docker.sh): the kms
-  testcontainers fail confusingly under a sleeping Docker Desktop,
-  which the preflight wakes on macOS and names elsewhere. They are the only
-  Rust tests that need docker, so they sit outside `just check`.
+  test's testcontainer fails confusingly under a sleeping Docker Desktop,
+  which the preflight wakes on macOS and names elsewhere. It is the only
+  Rust test that needs docker, so it sits outside `just check`.
 
 ## Node introspection seam
 
@@ -186,22 +186,26 @@ centralized in `test/e2e/rollups/dave/node.lua` (`root_commitment`,
 the blast radius - treat it as the interface and keep it thin.
 
 The same file owns the process lifecycle: `Dave:kill(signal)` (SIGKILL
-by default - crash scenarios deliberately skip graceful shutdown) and
-`Dave:respawn()`, which relaunches over the surviving state and appends
-to the same instance-specific node log. `Dave:wait_log(pattern, offset)`
-blocks until the log matches; `Dave:find_log(pattern, offset)` is the
-non-blocking probe for use inside the sybil drive loop. Kill points are
+by default), `Dave:stop()`, which sends SIGTERM and requires the node to
+exit 0 within seconds, and `Dave:respawn()`, which relaunches over the
+surviving state and appends to the same instance-specific node log. A stop
+first waits for the process to log that it listens for stop signals: during
+startup a SIGTERM takes the default action, which is correct and is not an
+exit 0. A kill does not wait, so startup crashes stay in the draw.
+`Dave:wait_log(pattern, offset)` blocks until the log matches;
+`Dave:find_log(pattern, offset)` is the non-blocking probe for use inside the
+sybil drive loop. Kill points are
 protocol events, not sleeps, so the patterns scenarios rely on are a
 stable-marker contract between the node's logging and the harness.
-The contract today (a change to this line must update the scenario that
-kills on it): `processing input <epoch>:<index>` (machine-runner):
-kill_catchup_batched. The other targeted kills moved below e2e: at the join,
+The contract today (a change to a line must update what waits on it):
+`processing input <epoch>:<index>` (machine-runner): kill_catchup_batched;
+`Listening for stop signals` (`run`): `Dave:stop`. The other targeted kills
+moved below e2e: at the join,
 mid-bisection and around acceptance to the node's in-crate harness
 (`restart_after_*`), which restarts the workers deterministically instead of
 signalling, and mid-build to `restarted_source_resumes_a_half_built_level`
-(`tests/engine_machine.rs`). A stop mid-build is
-`a_stopped_build_resumes_after_its_stored_spans` there, and a stopped runner
-batch is `a_stopped_runner_drops_its_batch_and_a_restart_replays_it`.
+(`tests/engine_machine.rs`). A tall build killed mid-way is
+`a_tall_build_resumes_after_its_stored_spans` there.
 
 ## Scenario inventory
 
@@ -215,10 +219,11 @@ E2E scenario.
 Scenarios (`test/e2e/rollups/scenarios/`), the black-box smoke left after
 the 2026-10-01 cut:
 
-- `simple`: the honest node settles a disputed epoch. Its one leaf match
-  must end in a STEP proof (`Env.assert_leaf_match_proved`), so the per-PR
-  echo `simple` gates the on-chain state transition. The gate's negative
-  control (a timeout-resolved leaf refused) left with the sealed-leaf
+- `simple`: the honest node settles a disputed epoch, steered onto the
+  closing slot of an idle big cycle (matrix below). Its one leaf match must
+  seal there and end in a STEP proof (`Env.run_steered_epoch`), so the
+  per-PR echo `simple` gates the on-chain state transition. The gate's
+  negative control (a timeout-resolved leaf refused) left with the sealed-leaf
   scenarios; the per-PR STEP evidence no longer rests on it alone: the node
   harness requires the node's `winLeafMatch` at a closing slot to mine, and
   `NodeWitnessesTest` replays the node's bytes.
@@ -226,8 +231,10 @@ the 2026-10-01 cut:
   one transition shape per epoch (see the coverage matrix below).
 - `stf_revert`: the full revert restore, the one shape whose position
   must be computed from the oracle at runtime (matrix below).
-- `chaos`: the `simple` dispute with the node SIGKILLed and respawned
-  on a seeded random cadence throughout.
+- `chaos`: the `simple` dispute with the node stopped and respawned on a
+  seeded random cadence throughout, by SIGTERM and SIGKILL in turn. Both
+  end the process at once; a SIGTERM must also exit 0 within seconds, the
+  only process-level check of the stop path.
   Reproduce or explore a seed with `CHAOS_SEED=<seed> just e2e echo
   chaos`. Qualified 2026-07-02 with five
   consecutive green runs (seeds 1-5, 6-8 kills each); runs in CI with
@@ -309,19 +316,24 @@ could end as a timeout win and pass (CF-02 in the
 `MatchDeleted` reason to be `STEP`, correlated through the match ID hash
 that `LeafMatchSealed` indexes.
 
-Coverage matrix (`stf_all`, one dispute per epoch, each asserted to seal on
-the listed transition and to end in a STEP proof):
+Coverage matrix (one dispute per epoch, each asserted to seal on the listed
+transition and to end in a STEP proof):
 
-- Epoch 1, transition 2^44 - 1: closing slot of an idle big cycle
+- `simple`, transition 2^44 - 1: closing slot of an idle big cycle
   (final ustep + ureset), reached through idle churn leaves.
-- Epoch 2, transition 2: plain active ustep of input 0, with an
+- `stf_all` epoch 1, transition 2: plain active ustep of input 0, with an
   interior agree-leaf seal proof.
-- Epoch 3, transition 2^48: idle churn ustep (the interpreter noticing
-  the machine is yielded), plus the divergence-at-position-zero seal
-  (agree state = the level's initial hash).
-- Epoch 4, transition 2^68: the fused feed of input 1 (input delivery
-  with revert root + first ustep) - the only dispute past window 0, so
-  replays cross a fed input boundary.
+- `stf_all` epoch 2, transition 2^68: the fused feed of input 1 (input
+  delivery with revert root + first ustep) - the only dispute past window
+  0, so replays cross a fed input boundary. It is the first leaf of level 1
+  and of the leaf tournament, so it also carries the
+  divergence-at-position-zero seal (agree state = the level's initial hash).
+
+The idle churn ustep (the first slot of an idle big cycle: the interpreter
+noticing the machine is yielded) is where the node-harness disputes built on
+`idle_tail` diverge, at position zero of level 1 and of the leaf
+tournament, and several of them require the node's `winLeafMatch` there to
+mine, so e2e does not repeat it.
 
 The full revert restore is pinned by `stf_revert` (yield program,
 which rejects every input): its position is program-timing-dependent,
@@ -432,16 +444,16 @@ against settlement.
   phase, and recursive-child decisions; action tests cover proof/opening
   preparation; the dispatch test runs the real request builders over a
   recording provider, pinning each prepared variant's verb, selector and
-  target, and that the join's bond read, the only read, is pinned to the
-  action head. Cleanup and concurrent matches run against a chain in
+  target, and that the join's bond read, the only read, is at latest (the
+  bond is a pure function of the tournament's arguments). Cleanup and concurrent matches run against a chain in
   the node harness (`the_node_collects_an_abandoned_match`,
   `the_node_collects_an_abandoned_child_tournament`,
   `three_sybils_lose_and_the_node_recovers_its_bond_first`).
 - The fail-closed observation rule stays: if timeout status and its phase
   projection disagree despite being pinned to the same head, reject the whole
-  observation. Retain the raw RPC responses,
-  address, arguments, calldata, and pinned head; never retry or normalize the
-  two reads into apparent coherence.
+  observation; never normalize the two reads into apparent coherence. The
+  tick fails and keeps Solid, and the next one reads both again; only a read
+  that contradicts the folded events drops Solid.
 - The e2e scenarios run the node at snapshot gap 2 by default (since
   2026-07-13; it ran gap 1 before). At gap 1 three node paths were
   dark in every scenario: the non-boundary GC's modulo never fired,
@@ -460,7 +472,7 @@ against settlement.
   was three blockchain_reader tests waiting out anvil interval
   mining and 1 s polls; they are event-driven now - automine plus
   explicit anvil_mine to advance finality - and the whole lib suite
-  runs in under 2 s.)
+  then ran in under 2 s.)
 - Harness hygiene: the `_oracle` cleanup warnings. (The machine
   wrapper's snapshot-litter default was fixed 2026-07-10: snapshots
   now default to the run-local `_machine_scratch` - see
@@ -481,8 +493,10 @@ section are frozen in
 what follows is the living summary.
 
 The baseline (2026-10-02, Apple M5 Max, caffeinated): the five-scenario smoke
-all green in about 14.5 min wall, serial; `stf_all` takes 7 of them, simple and
-chaos about 2 each, `stf_revert` 2.5 and the batched kill under 1. The run to
+all green in about 14.5 min wall, serial; `stf_all` took 7 of them, simple and
+chaos about 2 each, `stf_revert` 2.5 and the batched kill under 1. `stf_all` has
+since dropped two of its four disputed epochs and took about 3.5 min on the
+same machine (2026-12-01), so the smoke should now take about 11. The run to
 repeat before any handoff: `just e2e-smoke`. The smoke keeps one scenario's
 state at a time; other runs leave their own. Sweep once results are read
 (`just rollups-tests::sweep`): each retained scenario instance can leave ~5 GB

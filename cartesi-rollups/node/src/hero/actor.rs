@@ -19,7 +19,6 @@ use crate::{
     merkle::Digest,
     provider::LaneRequest,
     storage::Storage,
-    sync::ShutdownSignal,
     tournament::{
         StateReader,
         dispute::Dispute,
@@ -77,8 +76,6 @@ pub struct Hero {
     anchors: EpochAnchors,
     root_tournament: Address,
     reader: StateReader,
-    #[cfg(test)]
-    reobservations: usize,
 }
 
 /// One observation: the latest foam, its standings, and the Hero's path
@@ -91,27 +88,6 @@ struct Observation {
 }
 
 impl Hero {
-    /// The node's Hero: its machine work stops once `shutdown` is
-    /// requested, keeping what it stored for the restarted node.
-    pub fn new(
-        chain: Chain,
-        root_tournament: Address,
-        block_created_number: u64,
-        storage: Storage,
-        epoch_number: u64,
-        shutdown: ShutdownSignal,
-    ) -> Result<Self> {
-        let mut hero = Self::build(
-            chain,
-            root_tournament,
-            block_created_number,
-            storage,
-            epoch_number,
-        )?;
-        hero.source.stop_on(shutdown);
-        Ok(hero)
-    }
-
     /// The harness adversary: this actor over a test-only tail overlay.
     #[cfg(test)]
     pub(crate) fn with_tail(
@@ -122,7 +98,7 @@ impl Hero {
         epoch_number: u64,
         tail: crate::engine::Tail,
     ) -> Result<Self> {
-        let mut hero = Self::build(
+        let mut hero = Self::new(
             chain,
             root_tournament,
             block_created_number,
@@ -133,7 +109,8 @@ impl Hero {
         Ok(hero)
     }
 
-    fn build(
+    /// The node's Hero over one epoch's computation in the store.
+    pub fn new(
         chain: Chain,
         root_tournament: Address,
         block_created_number: u64,
@@ -158,15 +135,7 @@ impl Hero {
             anchors,
             root_tournament,
             reader,
-            #[cfg(test)]
-            reobservations: 0,
         })
-    }
-
-    /// Ticks whose observation was repeated after a build.
-    #[cfg(test)]
-    pub(crate) fn reobservations(&self) -> usize {
-        self.reobservations
     }
 
     pub async fn tick(&mut self) -> Result<HeroTick> {
@@ -183,66 +152,37 @@ impl Hero {
         // material) and proving to submission; operators compare it with
         // the deployed budgets.
         let started = Instant::now();
-        let trips = self.source.trips();
-        let mut observed = self.observe().await?;
-        if self.source.trips() != trips {
-            // Assembly ran machine work (tens of minutes for a two-level
-            // leaf) while the chain moved on: a child may have finalized for
-            // the join, and the head may have left a pruned provider's state
-            // window. Plan from a fresh observation, whose assembly reuses
-            // the build. Once: act on it even if it built again.
-            debug!("assembly ran machine work; observing again before planning");
-            #[cfg(test)]
-            {
-                self.reobservations += 1;
-            }
-            observed = self.observe().await?;
-        }
+        // Planned from the view taken before any build in this tick: a stale
+        // action reverts at estimation or is still the correct move, and the
+        // next tick sees what changed (node-architecture.md, Mutation
+        // scheduling). Reopen if a verb's stale form can land and be wrong.
         let Observation {
             head: latest_head,
             foam,
-            standings: foam_standings,
-            context: foam_context,
-        } = observed;
+            standings,
+            context,
+        } = self.observe().await?;
         let chain = self.reader.chain().clone();
-        let foam_decision = plan_hero(foam_context.snapshot());
+        let decision = plan_hero(context.snapshot());
 
-        // Joining commits to the epoch's computation. Latest may suppress a
-        // join that is already mined or no longer possible, but only Solid may
-        // supply its payload. All deadline-sensitive actions use Foam.
-        let (context, decision, action_head) = if matches!(
-            foam_decision,
-            HeroDecision::Act(HeroIntent::Join { .. })
-        ) {
-            let (solid_head, solid) = self
-                .reader
-                .solid()
-                .expect("fetch_from_root initializes Solid");
-            let solid_standings = read_standings(&chain, solid, solid_head).await?;
-            let solid_context = HeroContext::assemble(
-                &chain,
-                solid_head,
-                self.epoch,
-                &self.anchors,
-                solid,
-                &solid_standings,
-                &mut self.source,
-            )
-            .await?;
-            let solid_decision = plan_hero(solid_context.snapshot());
-            if solid_decision != foam_decision {
-                // Keep the lane empty while Solid catches up. A Foam cleanup
-                // here could still be pending when the finalized join is due.
-                debug!(
-                    "latest proposed {foam_decision:?}, which Solid does not support exactly; retry next tick"
-                );
-                report_slow_tick(started, "the join waits for finality");
-                return Ok(HeroTick::new(None, latest_head, None));
-            }
-            (solid_context, solid_decision, solid_head)
-        } else {
-            (foam_context, foam_decision, latest_head)
-        };
+        // A join locks a bond behind a computation, and the factory deploys
+        // clones from its nonce, so a reorg can put an orphan at an address
+        // read from latest: join only a tournament the finalized prefix
+        // holds. Foam's join there is the one Solid would plan, on three
+        // premises: Foam is a clone of Solid plus the tail, so the target
+        // keeps Solid's descriptor and the payload with it; a clone address
+        // cannot be re-created on forks that share the finalized prefix; and
+        // join eligibility, the joined state and the finished state only
+        // move one way. Reopen if a join's decision ever reads anything else.
+        if let HeroDecision::Act(HeroIntent::Join { tournament }) = decision
+            && !self.reader.is_final(tournament)
+        {
+            // Keep the lane empty meanwhile: a Foam cleanup could still be
+            // pending when the finalized join is due.
+            debug!("the join of {tournament} waits for its creation to finalize");
+            report_slow_tick(started, "the join waits for finality");
+            return Ok(HeroTick::new(None, latest_head, None));
+        }
 
         let mut result = None;
         let mut request = None;
@@ -252,9 +192,9 @@ impl Hero {
                 info!(
                     "prepared {intent:?} in {:.1?} (reads, builds and proving), observed at block {}",
                     started.elapsed(),
-                    action_head.number
+                    latest_head.number
                 );
-                request = Some(request_prepared(&chain, action, action_head).await?);
+                request = Some(request_prepared(&chain, action).await?);
             }
             HeroDecision::Wait(reason) => {
                 if reason.missed() {
@@ -270,7 +210,7 @@ impl Hero {
                     debug!("Hero waits: {reason:?}");
                 }
                 report_slow_tick(started, format!("{reason:?}"));
-                request = self.gc_request(&foam, &foam_standings, latest_head.number)?;
+                request = self.gc_request(&foam, &standings, latest_head.number);
             }
             HeroDecision::Terminal(terminal) => {
                 // The epoch manager logs the result, once per tick.
@@ -323,13 +263,11 @@ impl Hero {
         dispute: &Dispute,
         standings: &HashMap<Address, TournamentStanding>,
         at: u64,
-    ) -> Result<Option<LaneRequest>> {
-        let Some(intent) = plan_gc(dispute, standings, at)? else {
-            return Ok(None);
-        };
+    ) -> Option<LaneRequest> {
+        let intent = plan_gc(dispute, standings, at)?;
         info!("plan cleanup intent: {intent:?}");
         let provider = self.reader.chain().provider();
-        Ok(Some(match intent {
+        Some(match intent {
             GcIntent::EliminateMatch {
                 tournament,
                 match_id,
@@ -338,7 +276,7 @@ impl Hero {
                 parent_tournament,
                 child_tournament,
             } => sender::eliminate_inner_tournament(provider, parent_tournament, child_tournament),
-        }))
+        })
     }
 }
 
@@ -355,15 +293,10 @@ fn report_slow_tick(started: Instant, outcome: impl std::fmt::Display) {
 /// The only production dispatch seam for a prepared Hero action. Matching one
 /// enum value yields exactly one mutation request; no error path selects a
 /// second verb from the same observation.
-async fn request_prepared(
-    chain: &Chain,
-    action: PreparedArenaAction,
-    head: ChainHead,
-) -> Result<LaneRequest> {
+async fn request_prepared(chain: &Chain, action: PreparedArenaAction) -> Result<LaneRequest> {
     let provider = chain.provider();
-    // These concise action markers are also synchronization points for the
-    // crash-recovery e2e scenarios. Emit them as the request enters the
-    // wave, immediately before the tick submits it.
+    // Name each verb and its match as the request enters the wave,
+    // immediately before the tick submits it.
     Ok(match action {
         PreparedArenaAction::Join {
             tournament,
@@ -372,7 +305,7 @@ async fn request_prepared(
             right_child,
         } => {
             info!("submit Hero action: join tournament {tournament}");
-            let bond = read_bond(chain, tournament, head).await?;
+            let bond = read_bond(chain, tournament).await?;
             sender::join_tournament(
                 provider,
                 tournament,
@@ -515,13 +448,6 @@ mod tests {
         }
     }
 
-    fn head() -> ChainHead {
-        ChainHead {
-            number: 9,
-            hash: alloy::primitives::B256::repeat_byte(9),
-        }
-    }
-
     #[tokio::test]
     async fn each_prepared_variant_yields_its_verb_and_only_the_join_reads_the_bond() {
         let (provider, asserter, requests) = recording_provider();
@@ -613,7 +539,7 @@ mod tests {
 
         for (action, verb, selector) in actions {
             let is_join = matches!(action, PreparedArenaAction::Join { .. });
-            let (label, request) = request_prepared(&chain, action, head()).await.unwrap();
+            let (label, request) = request_prepared(&chain, action).await.unwrap();
             assert_eq!(label, verb);
             assert_eq!(&request.input.input().unwrap()[..4], selector.as_slice());
             assert_eq!(request.to, Some(TxKind::Call(tournament)));
@@ -621,16 +547,13 @@ mod tests {
         }
         assert!(asserter.read_q().is_empty());
 
-        // The one read is the join's bond, pinned to the action head.
+        // The one read is the join's bond, at latest.
         let requests = requests.lock().unwrap();
         let calls: Vec<_> = requests
             .iter()
             .filter(|request| request["method"] == "eth_call")
             .collect();
         assert_eq!(calls.len(), 1);
-        assert_eq!(
-            calls[0]["params"][1],
-            serde_json::json!(format!("{:#x}", head().hash))
-        );
+        assert_eq!(calls[0]["params"][1], serde_json::json!("latest"));
     }
 }

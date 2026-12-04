@@ -11,12 +11,13 @@
 //! machine runner's, `dispute` the hero's, `completion` the epoch manager's;
 //! `queries` is the
 //! role-free read surface; `sql` holds the DDL and its discipline
-//! tests. Every table belongs to one of four mutation classes -
+//! test. Every table belongs to one of four mutation classes -
 //! append-only log, write-once cell, monotonic watermark, prunable
 //! derived store - and its writer here keeps it: logs check their
-//! sequence, write-once rows written at run time compare and panic on
-//! a disagreement (the identity rows are checked at startup instead),
-//! watermarks only rise, and only collection removes rows.
+//! sequence, write-once rows have one writer per coordinate (the quartet
+//! cache, which the runner and the Hero both fill, compares and panics on
+//! a disagreement; the identity rows are checked at startup), watermarks
+//! only rise, and only collection removes rows.
 
 pub mod error;
 pub mod rollups_machine;
@@ -334,14 +335,14 @@ mod tests {
             crate::engine::Run {
                 hash: machine_hash,
                 repetitions: alloy::primitives::U256::from(
-                    (1u64 << rollups_machine::window_height(stride)) - 7,
+                    (1u64 << crate::engine::Structure::PRODUCTION.window_height(stride)) - 7,
                 ),
             },
         ];
         let window_1 = vec![crate::engine::Run {
             hash: machine_hash,
             repetitions: alloy::primitives::U256::from(
-                1u64 << rollups_machine::window_height(stride),
+                1u64 << crate::engine::Structure::PRODUCTION.window_height(stride),
             ),
         }];
 
@@ -363,11 +364,14 @@ mod tests {
         drop(machine);
         access.commit_advances(batch)?;
 
-        assert_eq!(
-            access.window_root_count(0, stride, rollups_machine::window_height(stride), 3)?,
-            3,
-            "all windows landed their root rows"
-        );
+        for window in 0..3 {
+            assert!(
+                access
+                    .quartet_node(&rollups_machine::window_root_quartet(stride, 0, window))?
+                    .is_some(),
+                "window {window} landed its root row"
+            );
+        }
 
         assert_eq!(
             access.next_input_id()?.input_index_in_epoch,
@@ -395,7 +399,7 @@ mod tests {
             builder.append_repeated(Digest::new([1; 32]), 7u64);
             builder.append_repeated(
                 machine_hash,
-                (1u64 << (crate::engine::constants::LOG2_EPOCH_RULER_SPAN - stride)) - 7,
+                (1u64 << (crate::engine::Structure::PRODUCTION.log2_ruler_span() - stride)) - 7,
             );
             builder.build().root_hash()
         };
@@ -418,7 +422,7 @@ mod tests {
             0,
             alloy::primitives::U256::ZERO,
             stride,
-            crate::engine::constants::LOG2_EPOCH_RULER_SPAN - stride,
+            crate::engine::Structure::PRODUCTION.log2_ruler_span() - stride,
         )
         .root();
         assert_eq!(source.node(&root)?, expected_root);

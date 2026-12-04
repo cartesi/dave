@@ -88,7 +88,7 @@ Dave builds and runs natively.
   building and running test programs
 - Lua 5.4
 - Rust
-- Docker, only for the KMS tests (`just test-kms`) and the honeypot machine
+- Docker, only for the KMS test (`just test-kms`) and the honeypot machine
   image
 - [`xgenext2fs`](https://github.com/cartesi/genext2fs), only to build the
   honeypot machine image (the honeypot project generates its rootfs from

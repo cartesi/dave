@@ -25,7 +25,7 @@ level. Terms marked (code) appear verbatim in identifiers.
   fused transition feeds the pending input and executes the first ustep.
 - CMIO: the Cartesi Machine I/O mechanism used to feed inputs (advance)
   and read outputs.
-- revert-root slot (code alias: CHECKPOINT_ADDRESS): dedicated machine memory slot
+- revert-root slot: dedicated machine memory slot
   holding the pre-input root hash. The send-CMIO primitive records it when
   delivering an input, and the uarch-reset primitive consumes it when a
   rejected input must be provably restored. Aliases the emulator's
@@ -87,11 +87,11 @@ level. Terms marked (code) appear verbatim in identifiers.
   trusted-developer promise the clocks are priced against
   (docs/dimensioning.md).
 - span vs mask naming: the primitive field widths come directly from the
-  emulator's rollup constants. Dave derives its input-window and ruler widths
-  plus the field masks (2^k - 1) from them. The historical trap - masks named
-  `*_SPAN_*`, colliding with true-span constants - is retired. Engine code is
-  additionally protected by construction: it speaks `Structure` log2 fields
-  and `Position` coordinates, never the masks.
+  emulator's rollup constants, and `Structure` derives the input-window and
+  ruler widths from them. The historical trap - masks named `*_SPAN_*`,
+  colliding with true-span constants - is retired: the node defines no field
+  masks, and its code speaks `Structure` log2 fields and `Position`
+  coordinates.
 
 ## Tournament (PRT)
 
@@ -196,7 +196,7 @@ level. Terms marked (code) appear verbatim in identifiers.
   `hero/actor.rs`): the tournament reader's two views. Solid is the event
   fold through the finalized block, kept in memory between ticks; Foam is a
   disposable clone extended to the latest block for one tick's
-  deadline-sensitive actions. Joins take their payload from Solid.
+  deadline-sensitive actions. A join goes only to a tournament Solid holds.
 - CoW crossing (code: `Positioner::cross`): dispute positioning across whole
   inputs on copy-on-write clones of the runner's chain; a rejection resumes
   from the pre-input clone, and only the disputed input's boundary is stored
@@ -211,10 +211,6 @@ level. Terms marked (code) appear verbatim in identifiers.
   transition shapes, so an older store is refused, not reused.
 - Storage (code): the SQLite-backed storage layer all node workers
   share.
-- ShutdownSignal (code): the shutdown broadcast between node threads
-  (`src/sync.rs`). Deliberately carries no errors - worker errors return
-  through join handles; its retired predecessor (Watch) conflated the
-  two.
 - sling node: the PRT validator node, the productized rewrite of the
   prototype node. The name covers the `cartesi-sling-node` crate, binary and
   release asset, the `CARTESI_SLING_` prefix of its environment variables,

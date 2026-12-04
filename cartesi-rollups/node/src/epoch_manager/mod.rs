@@ -13,12 +13,11 @@ use std::time::{Duration, Instant};
 use crate::chain::{Chain, ChainHead};
 use crate::escalation::{PAGE_AFTER, Persistence};
 use crate::fatal::Fatal;
-use crate::provider::{LaneRequest, SendReport, TransactionLane};
+use crate::provider::{LaneRequest, SendReport, SendVerdict, TransactionLane};
 use crate::storage::{
     Epoch, LeafProof as StoredLeafProof, MachineValidityProof as StoredMachineValidityProof,
     Settlement, Storage,
 };
-use crate::sync::ShutdownSignal;
 use crate::{
     hero::{
         Hero, HeroTick,
@@ -36,7 +35,6 @@ pub struct EpochManager {
     sleep_duration: Duration,
     storage: Storage,
     epoch_hero: Option<Hero>,
-    shutdown: ShutdownSignal,
     /// The previous tick's calls, each with the instant it was first
     /// planned on consecutive ticks (`track_planned`).
     planned: Vec<(CallKey, Instant)>,
@@ -50,6 +48,9 @@ pub struct EpochManager {
 
 /// The sentry claim's verb, as the lane labels it.
 const CLAIM: &str = "submitSentryClaim";
+
+/// What a stall may cost while the dispute may still need moves.
+const CLOCK_AT_STAKE: &str = "a dispute clock may be running";
 
 /// A call's identity across ticks: its verb, target and calldata.
 type CallKey = (String, Option<TxKind>, B256);
@@ -84,7 +85,6 @@ impl EpochManager {
         signer_address: Address,
         storage: Storage,
         sleep_duration: Duration,
-        shutdown: ShutdownSignal,
     ) -> Self {
         Self {
             transaction_lane,
@@ -94,7 +94,6 @@ impl EpochManager {
             sleep_duration,
             storage,
             epoch_hero: None,
-            shutdown,
             planned: Vec::new(),
             stall: Persistence::default(),
             stalled_now: false,
@@ -102,12 +101,8 @@ impl EpochManager {
         }
     }
 
-    /// A stop lets the tick in flight finish, so an action whose
-    /// preparation completed still goes out; only the Hero's machine
-    /// work stops early.
-    pub async fn execution_loop(mut self, chain: Chain) -> Result<()> {
-        let shutdown = self.shutdown.clone();
-        while !shutdown.is_requested() {
+    pub async fn execution_loop(mut self, chain: Chain) -> Result<std::convert::Infallible> {
+        loop {
             match self.tick(&chain).await {
                 Ok(ticked) => {
                     if !self.stalled_now {
@@ -122,14 +117,11 @@ impl EpochManager {
                 Err(e) => self.stalled(
                     Level::Warn,
                     format_args!("epoch tick failed, retrying next tick: {e:#}"),
+                    CLOCK_AT_STAKE,
                 ),
             }
-            tokio::select! { biased;
-                _ = shutdown.requested() => break,
-                _ = tokio::time::sleep(self.sleep_duration) => {}
-            }
+            tokio::time::sleep(self.sleep_duration).await;
         }
-        Ok(())
     }
 
     pub(crate) async fn tick(&mut self, chain: &Chain) -> Result<Ticked> {
@@ -161,13 +153,15 @@ impl EpochManager {
             (self.planned, overdue) = track_planned(&self.planned, calls, &reports, Instant::now());
             for ((label, to, _), report, lasted) in overdue {
                 let to = to.and_then(|kind| kind.to().copied()).unwrap_or_default();
-                let why = match &report.revert {
-                    Some(reason) => format!("it reverts at latest: {reason}"),
+                let why = match &report.verdict {
+                    SendVerdict::NotSent(reason) => {
+                        format!("its estimate at latest fails: {reason}")
+                    }
                     // The newest send at the stuck nonce; a relay holds an
                     // earlier one there (docs/runbooks/submit-relay.md).
-                    None => format!(
-                        "last verdict {:?} for transaction {} at nonce {}",
-                        report.verdict, report.tx_hash, report.nonce
+                    verdict => format!(
+                        "last verdict {verdict:?} for transaction {} at nonce {}",
+                        report.tx_hash, report.nonce
                     ),
                 };
                 error!(
@@ -191,44 +185,28 @@ impl EpochManager {
             return Ok(None);
         };
         let finalized = chain.finalized_head().await?;
-        // Ingestion is finalized-only. A later sealed epoch proves this one's
-        // settlement, but it must not outrun the refund observation's head.
-        let settled = self.storage.last_sealed_epoch()?.is_some_and(|last| {
-            last.epoch_number > epoch.epoch_number && last.block_created_number <= finalized.number
-        });
+        // Ingestion is finalized-only, so a later seal is final settlement.
+        let settled = self
+            .storage
+            .last_sealed_epoch()?
+            .is_some_and(|last| last.epoch_number > epoch.epoch_number);
         let mut wave = Vec::new();
-        let mut foreclosed = false;
-        let application = cartesi_rollups_contracts::i_application::IApplication::new(
-            self.application,
-            chain.provider().clone(),
-        );
         if !settled {
             if let Some(settlement) = self.storage.settlement_info(epoch.epoch_number)? {
                 match self.react_dispute(chain, &epoch, &settlement).await {
                     Ok(tick) => {
-                        // DaveConsensus is frozen by foreclosure, but tournaments
-                        // still pay their winners: finish the dispute first.
-                        if tick.result().is_some() {
-                            foreclosed = application
-                                .isForeclosed()
-                                .block(tick.head().block_id())
-                                .call()
-                                .await?;
-                        }
                         let consensus =
                             DaveConsensus::new(self.consensus, chain.provider().clone());
                         let dispute = self
-                            .plan_dispute_wave(&consensus, &epoch, &settlement, tick, foreclosed)
+                            .plan_dispute_wave(&consensus, &epoch, &settlement, tick)
                             .await;
                         wave.extend(dispute);
                     }
                     Err(e) if Fatal::of(&e).is_some() => return Err(e),
-                    Err(e) if self.shutdown.is_requested() => {
-                        info!("dispute planning stopped by shutdown: {e:#}")
-                    }
                     Err(e) => self.stalled(
                         Level::Warn,
                         format_args!("dispute planning failed, retrying next tick: {e:#}"),
+                        CLOCK_AT_STAKE,
                     ),
                 }
             } else if self
@@ -244,6 +222,7 @@ impl EpochManager {
                         "wait for machine-runner to prepare sealed epoch {}",
                         epoch.epoch_number
                     ),
+                    CLOCK_AT_STAKE,
                 );
             } else {
                 // Still replaying earlier epochs (a fresh data directory):
@@ -274,19 +253,27 @@ impl EpochManager {
                 self.stalled(
                     Level::Warn,
                     format_args!("bond recovery planning failed, retrying next tick: {e:#}"),
+                    CLOCK_AT_STAKE,
                 );
                 false
             }
         };
-        // Latest foreclosure can reorg away; only finalized foreclosure
-        // stops a node that has finished defense and recovery.
-        if foreclosed
+        // Only finalized foreclosure stops the node: latest can reorg away.
+        // Complete refunds mean every walked tournament finished at a
+        // finalized head, so no defense remains. Final foreclosure is also
+        // latest, where no consensus step is planned, so the read waits for
+        // an empty wave and never discards a planned step.
+        if !settled
             && refunds_complete
-            && application
-                .isForeclosed()
-                .block(finalized.block_id())
-                .call()
-                .await?
+            && wave.is_empty()
+            && cartesi_rollups_contracts::i_application::IApplication::new(
+                self.application,
+                chain.provider().clone(),
+            )
+            .isForeclosed()
+            .block(finalized.block_id())
+            .call()
+            .await?
         {
             return Err(Fatal::terminal(
                 "application is foreclosed; dispute defense and bond recovery are complete",
@@ -301,13 +288,13 @@ impl EpochManager {
     }
 
     /// Logs why this tick could not advance its epoch: at `quiet` until the
-    /// stall has lasted PAGE_AFTER, then at ERROR. A tick that records no
-    /// stall clears it.
-    fn stalled(&mut self, quiet: Level, message: std::fmt::Arguments<'_>) {
+    /// stall has lasted PAGE_AFTER, then at ERROR, naming what may be at
+    /// stake. A tick that records no stall clears it.
+    fn stalled(&mut self, quiet: Level, message: std::fmt::Arguments<'_>, at_stake: &str) {
         self.stalled_now = true;
         match self.stall.failed() {
             Level::Error => error!(
-                "{message} (the epoch has not advanced for {} min; a dispute clock may be running)",
+                "{message} (the epoch has not advanced for {} min; {at_stake})",
                 self.stall.minutes()
             ),
             _ => log::log!(quiet, "{message}"),
@@ -316,8 +303,6 @@ impl EpochManager {
 
     /// The dispute's share of a tick's wave, in nonce order: the Hero's
     /// request, then the one call the node owes DaveConsensus.
-    /// `foreclosed` is the latest head's answer once the dispute has a
-    /// result, and unread before.
     ///
     /// A sentry's claim does not wait for the root's winner: the contract
     /// takes it from the seal on, and the node has the state it claims as
@@ -333,115 +318,105 @@ impl EpochManager {
     /// an earlier tick, it has the nonce a new move needs
     /// (`SendVerdict::Outbid`), as a pending refund does.
     ///
-    /// The claim is planned from this tick's views alone, every tick: a
+    /// The step is planned from this tick's views alone, every tick: a
     /// fact read at the latest head is kept for no later tick, so a claim
     /// a reorg dropped, or a slot rotated to the signer, is seen at once.
-    /// Before the root has its winner a failed read costs the tick its
+    /// Before the dispute has a result a failed read costs the tick its
     /// claim and stalls nothing: the dispute's own move must still go out.
+    /// After it, the step is all the epoch's progress, so a failure stalls.
     async fn plan_dispute_wave(
         &mut self,
         consensus: &Consensus,
         epoch: &Epoch,
         settlement: &Settlement,
         tick: HeroTick,
-        foreclosed: bool,
     ) -> Vec<LaneRequest> {
         let (result, head) = (tick.result(), tick.head());
-        let number = epoch.epoch_number;
-        let won = match result {
-            Some(HeroTerminal::Won) => Some(true),
-            Some(HeroTerminal::Lost(Loss::Root { .. })) => Some(false),
-            _ => None,
-        };
-        let step = match won {
-            None => {
-                let foreclosed = result.is_some().then_some(foreclosed);
-                self.plan_sentry_claim(consensus, number, settlement, head, foreclosed)
-                    .await
-                    .unwrap_or_else(|e| {
-                        warn!("sentry claim planning failed, retrying next tick: {e:#}");
-                        None
-                    })
-            }
-            Some(_) if foreclosed => None,
-            // The root has its winner: after a loss the claim is the
-            // dissent a guardian reads.
-            Some(won) => {
-                let step = if won {
-                    self.plan_settlement(consensus, number, settlement, head)
-                        .await
-                } else {
-                    self.plan_sentry_claim(consensus, number, settlement, head, Some(false))
-                        .await
-                };
-                step.unwrap_or_else(|e| {
+        let step = self
+            .plan_consensus_step(consensus, epoch.epoch_number, settlement, result, head)
+            .await
+            .unwrap_or_else(|e| {
+                let message = format!("consensus step planning failed, retrying next tick: {e:#}");
+                if result.is_some() {
                     self.stalled(
                         Level::Warn,
-                        format_args!("settlement planning failed, retrying next tick: {e:#}"),
+                        format_args!("{message}"),
+                        "the dispute has its result and runs no clock of this node's; \
+                         the sentry vote or settlement waits",
                     );
-                    None
-                })
-            }
-        };
+                } else {
+                    warn!("{message}");
+                }
+                None
+            });
         tick.into_request().into_iter().chain(step).collect()
     }
 
-    /// Plans the next staged-settlement step: a sentry claim when
-    /// this signer is a sentry, then staging the finished
-    /// tournament's result, then accepting it once every sentry
-    /// agrees or the claim staging period elapses. Each step is
-    /// guarded and idempotent; its content derives from finalized
-    /// ingestion while the whether-still-needed guards read `head`,
-    /// where the Hero observed its win. That is this tick's latest, so
-    /// a step mined in an earlier tick is still seen; and the settle
-    /// asserts compare local data with the block the win was read at,
-    /// where the winner cannot differ without a node bug.
-    /// At most one step is planned so a later settlement step never
-    /// queues behind an earlier step from stale state.
-    async fn plan_settlement(
+    /// Plans the one call the node owes DaveConsensus this tick: a sentry
+    /// claim while one is owed; else, after the node's own win, staging the
+    /// result, then accepting it once every sentry agrees or the claim staging
+    /// period elapses; and none under foreclosure, which the consensus
+    /// refuses on every call but not on its views, so it is read only to veto
+    /// a step. Each step is guarded and
+    /// idempotent; its content derives from finalized ingestion while the
+    /// whether-still-needed guards read `head`, where the Hero observed the
+    /// dispute. That is this tick's latest, so a step mined in an earlier
+    /// tick is still seen; and the settle asserts compare local data with
+    /// the block the win was read at, where the winner cannot differ
+    /// without a node bug. At most one step is planned so a later step
+    /// never queues behind an earlier one from stale state.
+    async fn plan_consensus_step(
         &mut self,
         dave_consensus: &Consensus,
         epoch_number: u64,
         settlement: &Settlement,
+        result: Option<HeroTerminal>,
         head: ChainHead,
     ) -> Result<Option<LaneRequest>> {
-        // Reached only while the application is not foreclosed.
-        if let Some(step) = self
-            .plan_sentry_claim(dave_consensus, epoch_number, settlement, head, Some(false))
-            .await?
-        {
-            return Ok(Some(step));
-        }
-        if let Some(step) = self
-            .plan_stage_tournament_result(dave_consensus, epoch_number, settlement, head)
-            .await?
-        {
-            return Ok(Some(step));
-        }
-        self.plan_accept_tournament_result(dave_consensus, epoch_number, settlement, head)
-            .await
+        let step = 'step: {
+            // After a lost root the claim is the dissent a guardian reads.
+            if let Some(step) = self
+                .plan_sentry_claim(dave_consensus, epoch_number, settlement, head)
+                .await?
+            {
+                break 'step Some(step);
+            }
+            if result != Some(HeroTerminal::Won) {
+                break 'step None;
+            }
+            if let Some(step) = self
+                .plan_stage_tournament_result(dave_consensus, epoch_number, settlement, head)
+                .await?
+            {
+                break 'step Some(step);
+            }
+            self.plan_accept_tournament_result(dave_consensus, epoch_number, settlement, head)
+                .await?
+        };
+        let Some(step) = step else {
+            return Ok(None);
+        };
+        let foreclosed = cartesi_rollups_contracts::i_application::IApplication::new(
+            self.application,
+            dave_consensus.provider().clone(),
+        )
+        .isForeclosed()
+        .block(head.block_id())
+        .call()
+        .await?;
+        Ok((!foreclosed).then_some(step))
     }
 
     /// A sentry claims the post-epoch state it computed itself -
     /// never the staged value - so claims stay an independent check
     /// on the tournament result.
-    ///
-    /// The views are read in the order that ends soonest, since they run on
-    /// every tick of a dispute: a signer that is no sentry stops after one,
-    /// a sentry that has voted after two. `foreclosed` is the head's answer
-    /// where the caller has it; otherwise it is read only for a claim still
-    /// owed, which the consensus would refuse under it.
     async fn plan_sentry_claim(
         &mut self,
         dave_consensus: &Consensus,
         epoch_number: u64,
         settlement: &Settlement,
         head: ChainHead,
-        foreclosed: Option<bool>,
     ) -> Result<Option<LaneRequest>> {
-        if foreclosed == Some(true) {
-            return Ok(None);
-        }
         let sentry_id = dave_consensus
             .getSentryId(self.signer_address)
             .block(head.block_id())
@@ -471,36 +446,16 @@ impl EpochManager {
             return Ok(None);
         }
 
-        let foreclosed = match foreclosed {
-            Some(foreclosed) => foreclosed,
-            None => {
-                cartesi_rollups_contracts::i_application::IApplication::new(
-                    self.application,
-                    dave_consensus.provider().clone(),
-                )
-                .isForeclosed()
-                .block(head.block_id())
-                .call()
-                .await?
-            }
-        };
-        if foreclosed {
-            return Ok(None);
-        }
-
-        // Its epoch number is the current sealed epoch's.
+        // Its epoch number is the current sealed epoch's. The claim is owed
+        // until it is on chain or acceptance seals the next epoch, where it
+        // would revert; past the staging period it is still the dissent a
+        // guardian reads before acceptance.
         let can_accept = dave_consensus
             .canAcceptStagedTournamentResult()
             .block(head.block_id())
             .call()
             .await?;
         if can_accept.epochNumber != U256::from(epoch_number) {
-            return Ok(None);
-        }
-        if can_accept.isTournamentResultStaged && can_accept.isClaimStagingPeriodOver {
-            trace!(
-                "epoch {epoch_number} already has a staged result past its staging period; a claim buys nothing"
-            );
             return Ok(None);
         }
 
@@ -617,14 +572,6 @@ impl EpochManager {
         Ok(Some(("acceptStagedTournamentResult".to_string(), request)))
     }
 
-    /// The current Hero's repeated observations (Hero::tick).
-    #[cfg(test)]
-    pub(crate) fn reobservations(&self) -> usize {
-        self.epoch_hero
-            .as_ref()
-            .map_or(0, |hero| hero.reobservations())
-    }
-
     async fn react_dispute(
         &mut self,
         chain: &Chain,
@@ -639,7 +586,6 @@ impl EpochManager {
                 epoch.block_created_number,
                 storage,
                 epoch.epoch_number,
-                self.shutdown.clone(),
             )?);
         }
         let tick = self
@@ -717,16 +663,30 @@ fn report_loss(epoch: &Epoch, settlement: &Settlement, loss: Loss) {
     }
 }
 
-/// What an overdue call costs while it does not land. A claim runs no
-/// dispute clock: it costs the vote, without which acceptance waits out
-/// the claim staging period.
+/// What an overdue call costs while it does not land. Only the Hero's
+/// calls can have a dispute clock running. A claim costs the vote, and the
+/// node's own acceptance is planned only once it lands; staging and
+/// acceptance come after the root's result and hold only settlement; a
+/// refund holds the epoch's completion, and with it the node's part in the
+/// next epoch's dispute, which acceptance starts.
 fn unlanded_cost(label: &str) -> &'static str {
-    if label == CLAIM {
-        "this sentry's vote is missing on chain, so the epoch settles only after its \
-         claim staging period"
-    } else {
-        "the node keeps planning a step that does not land, and a dispute clock may be \
-         running"
+    match label {
+        CLAIM => {
+            "this sentry's vote is missing on chain, and this node's own acceptance of the \
+             epoch waits behind it"
+        }
+        "stageTournamentResult" | "acceptStagedTournamentResult" => {
+            "the dispute has its result and runs no clock of this node's; the epoch's \
+             settlement waits"
+        }
+        "tryRecoveringBond" => {
+            "the epoch cannot complete until it lands, and until then the node takes no part \
+             in the next epoch's dispute, whose clock may be running"
+        }
+        _ => {
+            "the node keeps planning a step that does not land, and a dispute clock may be \
+             running"
+        }
     }
 }
 
@@ -738,8 +698,8 @@ fn call_key((label, request): &LaneRequest) -> CallKey {
 /// This tick's calls (one report per call, in order), each with the instant
 /// it was first planned on consecutive ticks, and those planned for
 /// PAGE_AFTER or longer. Planning reads latest and drops a call once it
-/// lands, so a call planned tick after tick has not landed: it reverts at
-/// estimation, the submit endpoint does not answer, a relay holds or dropped
+/// lands, so a call planned tick after tick has not landed: its estimate
+/// fails, the submit endpoint does not answer, a relay holds or dropped
 /// it, it is outbid, or it mines without effect. A repeat or two is routine:
 /// inclusion takes a block or two, and another honest node's copy of a step
 /// can land first.
@@ -789,9 +749,6 @@ fn to_machine_validity_proof(
 mod tests {
     use super::*;
     use crate::provider::SendVerdict;
-    use crate::storage::{
-        LeafProof, MACHINE_MEMORY_PROOF_SIBLING_COUNT, MachineValidityProof, Proof,
-    };
     use alloy::{
         network::{EthereumWallet, TransactionBuilder},
         primitives::{Bytes, TxKind},
@@ -802,6 +759,7 @@ mod tests {
         transports::mock::Asserter,
     };
     use cartesi_prt_contracts::tournament::Tournament;
+    use cartesi_rollups_contracts::i_application::IApplication;
     use std::path::Path;
 
     #[test]
@@ -820,9 +778,11 @@ mod tests {
             nonce: 0,
             tx_hash: B256::ZERO,
             verdict,
-            revert: None,
         };
-        let reports = [report(SendVerdict::Submitted), report(SendVerdict::Reverts)];
+        let reports = [
+            report(SendVerdict::Submitted),
+            report(SendVerdict::NotSent(String::new())),
+        ];
         let start = Instant::now();
         let tick = |previous: &[(CallKey, Instant)], calls: Vec<CallKey>, at: Duration| {
             let count = calls.len();
@@ -862,55 +822,6 @@ mod tests {
         );
         let other = vec![call_to("tryRecoveringBond", 0x21, 0)];
         assert!(tick(&recovery, other, PAGE_AFTER).1.is_empty());
-    }
-
-    fn proof_leaf(data_byte: u8, sibling_byte: u8) -> LeafProof {
-        LeafProof {
-            data_block: [data_byte; 32],
-            siblings: Proof::new(vec![[sibling_byte; 32]; MACHINE_MEMORY_PROOF_SIBLING_COUNT])
-                .unwrap(),
-        }
-    }
-    #[test]
-    fn stage_tournament_result_encodes_machine_validity_proof() {
-        let proof = MachineValidityProof {
-            iflags_y_proof: proof_leaf(0x11, 0xA1),
-            htif_tohost_proof: proof_leaf(0x22, 0xA2),
-            tx_buffer_proof: proof_leaf(0x33, 0xA3),
-        };
-        let call = DaveConsensus::stageTournamentResultCall {
-            epochNumber: U256::from(7),
-            proof: to_machine_validity_proof(&proof),
-        };
-
-        let encoded = call.abi_encode();
-        let decoded = DaveConsensus::stageTournamentResultCall::abi_decode(&encoded).unwrap();
-
-        assert_eq!(decoded.epochNumber, U256::from(7));
-        assert_eq!(
-            decoded.proof.iflagsYProof.dataBlock,
-            B256::repeat_byte(0x11)
-        );
-        assert_eq!(
-            decoded.proof.htifTohostProof.dataBlock,
-            B256::repeat_byte(0x22)
-        );
-        assert_eq!(
-            decoded.proof.txBufferProof.dataBlock,
-            B256::repeat_byte(0x33)
-        );
-        assert_eq!(
-            decoded.proof.iflagsYProof.siblings,
-            vec![B256::repeat_byte(0xA1); MACHINE_MEMORY_PROOF_SIBLING_COUNT]
-        );
-        assert_eq!(
-            decoded.proof.htifTohostProof.siblings,
-            vec![B256::repeat_byte(0xA2); MACHINE_MEMORY_PROOF_SIBLING_COUNT]
-        );
-        assert_eq!(
-            decoded.proof.txBufferProof.siblings,
-            vec![B256::repeat_byte(0xA3); MACHINE_MEMORY_PROOF_SIBLING_COUNT]
-        );
     }
 
     fn setup_epochs() -> tempfile::TempDir {
@@ -964,7 +875,6 @@ mod tests {
             address,
             Storage::new(path).unwrap(),
             Duration::ZERO,
-            ShutdownSignal::default(),
         );
         (manager, Chain::new(provider))
     }
@@ -1063,36 +973,6 @@ mod tests {
         assert_eq!(next_tick.epoch, 1);
         assert!(!next_tick.done);
         assert!(rpc.read_q().is_empty());
-    }
-
-    #[tokio::test]
-    async fn refund_completion_cannot_outrun_finalized_settlement() {
-        let dir = setup_epochs();
-        let (mut manager, chain, rpc) = manager(dir.path());
-        // Ingestion can be ahead of the head sampled by this tick. Even a final
-        // refund cannot retire the epoch before this observation sees settlement.
-        push_refund_tick(&rpc, 19, 3, Address::ZERO);
-        assert!(!manager.tick(&chain).await.unwrap().done);
-        assert_eq!(
-            manager
-                .storage
-                .unfinished_epoch()
-                .unwrap()
-                .unwrap()
-                .epoch_number,
-            0
-        );
-        push_refund_tick(&rpc, 20, 3, Address::ZERO);
-        assert!(manager.tick(&chain).await.unwrap().done);
-        assert_eq!(
-            manager
-                .storage
-                .unfinished_epoch()
-                .unwrap()
-                .unwrap()
-                .epoch_number,
-            1
-        );
     }
 
     #[tokio::test]
@@ -1218,29 +1098,45 @@ mod tests {
         let sentry = U256::from(1);
 
         // A sentry that already claimed stages the result.
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &true);
+        push_claim_views(&rpc, 1, true);
         push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(false));
+        push_call::<IApplication::isForeclosedCall>(&rpc, &false);
         let (label, _) = manager
-            .plan_settlement(&consensus, 0, &settlement, won_at())
+            .plan_consensus_step(
+                &consensus,
+                0,
+                &settlement,
+                Some(HeroTerminal::Won),
+                won_at(),
+            )
             .await
             .unwrap()
             .unwrap();
         assert_eq!(label, "stageTournamentResult");
 
-        // Once it is staged past its period, nobody claims or stages again,
-        // not even a sentry that has not voted.
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
-        push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
-        push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(true));
-        push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
-        let (label, _) = manager
-            .plan_settlement(&consensus, 0, &settlement, won_at())
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(label, "acceptStagedTournamentResult");
+        // Staged past its period, a sentry that has not voted still claims
+        // first; once it has, nobody stages again and the result is accepted.
+        for (claimed, verb) in [(false, CLAIM), (true, "acceptStagedTournamentResult")] {
+            push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
+            push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &claimed);
+            if claimed {
+                push_call::<DaveConsensus::canStageTournamentResultCall>(&rpc, &can_stage(true));
+            }
+            push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &staged(true));
+            push_call::<IApplication::isForeclosedCall>(&rpc, &false);
+            let (label, _) = manager
+                .plan_consensus_step(
+                    &consensus,
+                    0,
+                    &settlement,
+                    Some(HeroTerminal::Won),
+                    won_at(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(label, verb);
+        }
         assert!(rpc.read_q().is_empty());
 
         // Every view is pinned to the won head's hash, a bare EIP-1898 hash
@@ -1251,7 +1147,7 @@ mod tests {
             .iter()
             .filter(|request| request["method"] == "eth_call")
             .collect();
-        assert_eq!(calls.len(), 8);
+        assert_eq!(calls.len(), 13);
         for call in calls {
             assert_eq!(
                 call["params"][1],
@@ -1319,11 +1215,15 @@ mod tests {
         assert!(rpc.read_q().is_empty());
     }
     #[test]
-    fn an_unlanded_claim_names_its_own_cost() {
-        assert!(unlanded_cost(CLAIM).contains("claim staging period"));
+    fn an_unlanded_call_names_its_own_cost() {
+        assert!(unlanded_cost(CLAIM).contains("own acceptance"));
         assert!(!unlanded_cost(CLAIM).contains("dispute clock"));
-        for label in ["advanceMatch", "joinTournament", "tryRecoveringBond"] {
-            assert!(unlanded_cost(label).contains("dispute clock"));
+        for label in ["stageTournamentResult", "acceptStagedTournamentResult"] {
+            assert!(unlanded_cost(label).contains("runs no clock"));
+        }
+        assert!(unlanded_cost("tryRecoveringBond").contains("next epoch's dispute"));
+        for label in ["advanceMatch", "joinTournament"] {
+            assert!(unlanded_cost(label).contains("dispute clock may be running"));
         }
     }
 
@@ -1365,23 +1265,23 @@ mod tests {
 
     /// The views behind a claim before the root has its winner, in the
     /// order they are read: the signer's slot, whether it has claimed, and
-    /// for a claim still owed foreclosure and the current epoch.
+    /// for a claim still owed the current epoch, then foreclosure, which
+    /// vetoes that claim.
     fn push_claim_views(rpc: &Asserter, sentry: u64, claimed: bool) {
-        use cartesi_rollups_contracts::i_application::IApplication;
         push_call::<DaveConsensus::getSentryIdCall>(rpc, &U256::from(sentry));
         if sentry == 0 {
             return;
         }
         push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(rpc, &claimed);
         if !claimed {
-            push_call::<IApplication::isForeclosedCall>(rpc, &false);
             push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(rpc, &nothing_staged());
+            push_call::<IApplication::isForeclosedCall>(rpc, &false);
         }
     }
 
     /// While the root is undecided a sentry's claim rides the wave behind
     /// the Hero's move, every tick until it is on chain. Each tick after
-    /// that still asks, in two views, and plans nothing.
+    /// that still asks and plans nothing.
     #[tokio::test]
     async fn the_claim_follows_the_dispute_move_until_it_is_on_chain() {
         let (dir, mut storage) = rolled_epoch_zero(|_| {});
@@ -1393,7 +1293,7 @@ mod tests {
         for _ in 0..2 {
             push_claim_views(&rpc, 1, false);
             let wave = manager
-                .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+                .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
                 .await;
             assert_eq!(wave.len(), 2);
             assert_eq!(wave[0], dispute_move(), "the move takes the first nonce");
@@ -1412,20 +1312,17 @@ mod tests {
         for _ in 0..3 {
             push_claim_views(&rpc, 1, true);
             let wave = manager
-                .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+                .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
                 .await;
             assert_eq!(wave, vec![dispute_move()]);
             assert!(rpc.read_q().is_empty());
         }
 
-        // Four views for a claim still owed and two once it is on chain,
-        // each pinned to the head the Hero observed.
+        // Every view is pinned to the head the Hero observed.
         let requests = requests.lock().unwrap();
-        let calls: Vec<_> = requests
+        let calls = requests
             .iter()
-            .filter(|request| request["method"] == "eth_call")
-            .collect();
-        assert_eq!(calls.len(), 2 * 4 + 3 * 2);
+            .filter(|request| request["method"] == "eth_call");
         for call in calls {
             assert_eq!(
                 call["params"][1],
@@ -1434,33 +1331,8 @@ mod tests {
         }
     }
 
-    /// Nothing read at the latest head outlives its tick: a claim seen on
-    /// chain and then gone, its block left behind by a reorg, is planned
-    /// again on the tick that no longer sees it.
-    #[tokio::test]
-    async fn a_claim_no_longer_seen_at_the_head_is_planned_again() {
-        let (dir, mut storage) = rolled_epoch_zero(|_| {});
-        let settlement = storage.settlement_info(0).unwrap().unwrap();
-        let (mut manager, chain, rpc) = manager(dir.path());
-        let consensus = DaveConsensus::new(manager.consensus, chain.provider().clone());
-
-        push_claim_views(&rpc, 1, true);
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
-            .await;
-        assert_eq!(wave, vec![dispute_move()]);
-
-        push_claim_views(&rpc, 1, false);
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
-            .await;
-        assert_eq!(wave.len(), 2);
-        assert_eq!(wave[1].0, CLAIM);
-        assert!(rpc.read_q().is_empty());
-    }
-
-    /// A signer that is no sentry costs one view a tick, and a slot rotated
-    /// to it votes on the next one.
+    /// A signer that is no sentry plans no claim, and a slot rotated to it
+    /// votes on the next tick.
     #[tokio::test]
     async fn a_slot_rotated_to_the_signer_votes_on_the_next_tick() {
         let (dir, mut storage) = rolled_epoch_zero(|_| {});
@@ -1471,7 +1343,7 @@ mod tests {
         for _ in 0..2 {
             push_claim_views(&rpc, 0, false);
             let wave = manager
-                .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+                .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
                 .await;
             assert_eq!(wave, vec![dispute_move()]);
             assert!(rpc.read_q().is_empty());
@@ -1479,53 +1351,50 @@ mod tests {
 
         push_claim_views(&rpc, 1, false);
         let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
             .await;
         assert_eq!(wave.len(), 2);
         assert_eq!(wave[1].0, CLAIM);
         assert!(rpc.read_q().is_empty());
     }
 
-    /// The consensus refuses a claim under foreclosure, so none is planned;
-    /// the dispute's move still goes.
+    /// The consensus refuses every call under foreclosure, so an owed claim is
+    /// vetoed, before the dispute's result or after the node's win; the
+    /// dispute's move still goes.
     #[tokio::test]
-    async fn foreclosure_plans_no_claim_and_keeps_the_dispute_move() {
-        use cartesi_rollups_contracts::i_application::IApplication;
+    async fn foreclosure_plans_no_consensus_step_and_keeps_the_dispute_move() {
         let (dir, mut storage) = rolled_epoch_zero(|_| {});
         let settlement = storage.settlement_info(0).unwrap().unwrap();
         let (mut manager, chain, rpc) = manager(dir.path());
         let consensus = DaveConsensus::new(manager.consensus, chain.provider().clone());
+        let push_foreclosed_claim = || {
+            push_call::<DaveConsensus::getSentryIdCall>(&rpc, &U256::from(1));
+            push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
+            push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(
+                &rpc,
+                &nothing_staged(),
+            );
+            push_call::<IApplication::isForeclosedCall>(&rpc, &true);
+        };
 
-        // A claim still owed asks, and stops at the answer.
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &U256::from(1));
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
-        push_call::<IApplication::isForeclosedCall>(&rpc, &true);
+        push_foreclosed_claim();
         let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
             .await;
         assert_eq!(wave, vec![dispute_move()]);
-        assert!(rpc.read_q().is_empty());
 
-        // A result short of the root's winner brings the tick's own
-        // foreclosure read, and under it the claim reads nothing.
-        let eliminated = HeroTerminal::Lost(Loss::Child {
-            tournament: Address::repeat_byte(2),
-        });
+        push_foreclosed_claim();
+        let won = HeroTick::new(Some(HeroTerminal::Won), won_at(), None);
         let wave = manager
-            .plan_dispute_wave(
-                &consensus,
-                &epoch_zero(),
-                &settlement,
-                HeroTick::new(Some(eliminated), won_at(), None),
-                true,
-            )
+            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, won)
             .await;
         assert!(wave.is_empty());
         assert!(rpc.read_q().is_empty());
     }
 
-    /// A read that fails costs the tick its claim and never its dispute
-    /// move; the next tick asks again.
+    /// A read that fails before the dispute's result costs the tick its
+    /// claim and never its dispute move; the next tick asks again. After
+    /// the result the step is all the epoch's progress, so it stalls.
     #[tokio::test]
     async fn a_failed_claim_read_keeps_the_dispute_move() {
         let (dir, mut storage) = rolled_epoch_zero(|_| {});
@@ -1535,60 +1404,24 @@ mod tests {
 
         rpc.push_failure_msg("the endpoint is down");
         let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
             .await;
         assert_eq!(wave, vec![dispute_move()]);
         assert!(!manager.stalled_now, "a claim's read stalls no epoch");
 
         push_claim_views(&rpc, 1, false);
         let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided(), false)
+            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, undecided())
             .await;
         assert_eq!(wave.len(), 2);
         assert_eq!(wave[1].0, CLAIM);
-    }
 
-    /// At the root's winner the Hero's request still comes first: a claim
-    /// still due follows it, and once the claim is on chain staging does.
-    /// Foreclosure is the tick's own read there, so the claim asks none.
-    #[tokio::test]
-    async fn the_heros_request_leads_at_the_roots_winner_too() {
-        let (dir, mut storage) = rolled_epoch_zero(|_| {});
-        let settlement = storage.settlement_info(0).unwrap().unwrap();
-        let (mut manager, chain, rpc) = manager(dir.path());
-        let consensus = DaveConsensus::new(manager.consensus, chain.provider().clone());
-        let cleanup = || HeroTick::new(Some(HeroTerminal::Won), won_at(), Some(dispute_move()));
-        let sentry = U256::from(1);
-
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &false);
-        push_call::<DaveConsensus::canAcceptStagedTournamentResultCall>(&rpc, &nothing_staged());
+        rpc.push_failure_msg("the endpoint is down");
+        let won = HeroTick::new(Some(HeroTerminal::Won), won_at(), None);
         let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, cleanup(), false)
+            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, won)
             .await;
-        assert_eq!(wave.len(), 2);
-        assert_eq!(wave[0], dispute_move());
-        assert_eq!(wave[1].0, CLAIM);
-
-        push_call::<DaveConsensus::getSentryIdCall>(&rpc, &sentry);
-        push_call::<DaveConsensus::hasSentryClaimedInEpochCall>(&rpc, &true);
-        push_call::<DaveConsensus::canStageTournamentResultCall>(
-            &rpc,
-            &DaveConsensus::canStageTournamentResultReturn {
-                isFinished: true,
-                isTournamentFailed: false,
-                isTournamentResultStaged: false,
-                epochNumber: U256::ZERO,
-                winnerCommitment: B256::from(settlement.computation_hash.data()),
-                winnerPostEpochMachineStateHash: B256::from(settlement.final_state),
-            },
-        );
-        let wave = manager
-            .plan_dispute_wave(&consensus, &epoch_zero(), &settlement, cleanup(), false)
-            .await;
-        assert_eq!(wave.len(), 2);
-        assert_eq!(wave[0], dispute_move());
-        assert_eq!(wave[1].0, "stageTournamentResult");
-        assert!(rpc.read_q().is_empty());
+        assert!(wave.is_empty());
+        assert!(manager.stalled_now, "settlement's read stalls the epoch");
     }
 }

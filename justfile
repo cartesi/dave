@@ -190,7 +190,7 @@ check-fmt-rust-workspace: bind
     cargo fmt --check
 
 # CI and setup prepare the echo/yield images these use; expensive machine
-# differentials, the release corpus and the docker-backed KMS tests stay
+# differentials, the release corpus and the docker-backed KMS test stay
 # explicit below.
 # rust workspace tests
 test-rust-workspace: bind
@@ -280,21 +280,15 @@ test-computation-hash-corpus: \
     test-computation-hash-corpus-cli \
     test-computation-hash-corpus-dave
 
-# regenerate the measurement baselines (docs/measurements/)
+# regenerate the measurement baseline (docs/measurements/measurements.md)
 measure *ARGS: bind
     ./script/machine-image-fingerprint.sh verify echo
     cargo run --release -p cartesi-sling-node --example measure -- \
       --machine test/programs/echo/machine-image \
-      --out docs/measurements/measurements.md --profile echo "$@"
+      --out docs/measurements/measurements.md "$@"
 
-measure-stress *ARGS: bind
-    ./script/machine-image-fingerprint.sh verify stress
-    cargo run --release -p cartesi-sling-node --example measure -- \
-      --machine test/programs/stress/machine-image \
-      --out docs/measurements/measurements-stress.md --profile stress "$@"
-
-# time a cold leaf join and a deep proof against the emulator (runbook;
-# about an hour at the defaults, and TMPDIR should be the node's filesystem)
+# time a cold leaf join and a deep proof against the emulator (about an
+# hour at the defaults, and TMPDIR should be the node's filesystem)
 measure-node-vs-emulator *ARGS: bind
     ./script/machine-image-fingerprint.sh verify stress
     cargo run --release -p cartesi-sling-node --example measure -- \
@@ -306,7 +300,7 @@ measure-level-constants *ARGS: bind
     ./script/machine-image-fingerprint.sh verify stress
     cargo run --release -p cartesi-sling-node --example measure -- \
       --machine test/programs/stress/machine-image --constants \
-      --out docs/measurements/constants.md --profile stress "$@"
+      --out docs/measurements/constants.md "$@"
 
 build-rust-workspace *ARGS: bind
     cargo build "$@"
