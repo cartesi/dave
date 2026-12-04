@@ -11,6 +11,8 @@
 --   lua test/step/cli_proofs.lua <input> <mcycle> <ucycle> sparse <index>
 --       the epoch's only input is the 32-byte word <index>, at that offset;
 --       the offsets before it are skipped, not run
+--   lua test/step/cli_proofs.lua <input> <mcycle> <ucycle> sized <b0>,<b1>,...
+--       input i is <bi> bytes of 0xff
 --   lua test/step/cli_proofs.lua first-input-mcycles
 --       the mcycles the image runs on input 0 up to and including its yield
 --
@@ -25,7 +27,8 @@ local image = "../../test/programs/yield/machine-image"
 local args = { ... }
 
 local function integer(text)
-    return assert(math.tointeger(tonumber(text)), "expected an integer")
+    -- In parentheses: assert also returns its message.
+    return (assert(math.tointeger(tonumber(text)), "expected an integer"))
 end
 
 -- A scratch directory, removed when its variable goes out of scope.
@@ -89,6 +92,10 @@ local inputs, first_offset = {}, 0
 if args[4] == "sparse" then
     first_offset = integer(args[5])
     inputs[1] = encoding.word(first_offset)
+elseif args[4] == "sized" then
+    for size in (args[5] or ""):gmatch "%d+" do
+        inputs[#inputs + 1] = string.rep("\xff", integer(size))
+    end
 else
     for i = 0, integer(args[4]) - 1 do
         local bytes, bits = encoding.word(i), i

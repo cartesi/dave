@@ -62,6 +62,20 @@ abstract contract StepProofs is Util {
         );
     }
 
+    /// The transition at `counter` of the epoch whose input i is `sizes[i]`
+    /// bytes of 0xff.
+    function cliSizedProof(uint256 counter, uint256[] memory sizes)
+        internal
+        returns (bytes32 before, bytes32 next, bytes memory proof)
+    {
+        string memory list;
+        for (uint256 i; i < sizes.length; ++i) {
+            list = string.concat(list, vm.toString(sizes[i]), ",");
+        }
+        return
+            abi.decode(_cli(counter, "sized", list), (bytes32, bytes32, bytes));
+    }
+
     /// The closing that reverts the yield image's rejection of input 0: the
     /// last position of the last mcycle the input runs.
     function cliRejectionClosing()
