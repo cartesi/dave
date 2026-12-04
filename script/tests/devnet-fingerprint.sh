@@ -52,9 +52,9 @@ printf '#!/usr/bin/env bash\n' \
 printf '#!/usr/bin/env bash\n' \
     >"${fixture}/cartesi-rollups/contracts/script/deploy.sh"
 # The default profile's devnet-only script and test provider.
-mkdir -p "${fixture}/prt/contracts/test/devnet" "${fixture}/prt/contracts/test/fixtures"
+mkdir -p "${fixture}/prt/contracts/test/fixtures"
 printf 'contract DevnetGeometryDeploymentScript {}\n' \
-    >"${fixture}/prt/contracts/test/devnet/DevnetGeometryDeployment.s.sol"
+    >"${fixture}/prt/contracts/script/DevnetGeometryDeployment.s.sol"
 printf 'contract TableTournamentParametersProvider {}\n' \
     >"${fixture}/prt/contracts/test/fixtures/TableTournamentParametersProvider.sol"
 printf 'library TournamentParameterTableValidator {}\n' \

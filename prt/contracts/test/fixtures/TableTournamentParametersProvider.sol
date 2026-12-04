@@ -11,9 +11,9 @@ import {TournamentParameters} from "prt-contracts/types/TournamentParameters.sol
 /// @notice Test-only provider serving a table fixed at construction.
 /// @dev Production deploys the compile-time canonical table. The devnet CI
 /// and local tests run deploys this instead, with its own test table
-/// (test/devnet/), so the tests keep their shape whatever the canonical
-/// geometry is. The constructor runs the generation validator, so the devnet
-/// cannot deploy an invalid table.
+/// (script/DevnetGeometryDeployment.s.sol), so the tests keep their shape
+/// whatever the canonical geometry is. The constructor runs the generation
+/// validator, so the devnet cannot deploy an invalid table.
 contract TableTournamentParametersProvider is ITournamentParametersProvider {
     error RaggedTable(uint256 log2steps, uint256 heights);
     error UnknownLevel(uint64 level, uint64 levels);

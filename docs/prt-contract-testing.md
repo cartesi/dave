@@ -46,7 +46,7 @@ exclude the `*FfiTest` contracts deliberately.
 | `test/accounting/` | Reserve algebra, exact refund formula, and callback behavior |
 | `test/characterization/` | Frozen historical three-level behavior |
 | `test/config/` | Canonical and generic parameter-table validation; factory wiring and clone identity |
-| `test/devnet/` | The devnet-only deployment of the three-level test table CI and local tests run (the default `DEVNET_GEOMETRY`) and its test |
+| `test/devnet/` | The test of `script/DevnetGeometryDeployment.s.sol`, the devnet-only deployment of the three-level test table CI and local tests run (the default `DEVNET_GEOMETRY`) |
 | `test/fixtures/` | Injected geometry, small trees, independent models, and test-only transitions |
 | `test/gas/` | Retained production refund witnesses |
 | `test/properties/` | Match parity, lifecycle, recursion, population, delay, and event-view agreement properties |

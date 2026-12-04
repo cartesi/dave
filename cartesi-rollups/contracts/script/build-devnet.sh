@@ -112,7 +112,7 @@ case "${DEVNET_GEOMETRY:-three-level}" in
         # the test table's factory unchanged.
         # Forge resolves the script path from the working directory.
         forge script --root ../../prt/contracts \
-            ../../prt/contracts/test/devnet/DevnetGeometryDeployment.s.sol:DevnetGeometryDeploymentScript \
+            ../../prt/contracts/script/DevnetGeometryDeployment.s.sol:DevnetGeometryDeploymentScript \
             --sig 'runThreeLevel()' "${deploy_args[@]}"
         for root in "$base_contracts" '.'
         do

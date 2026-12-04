@@ -5,8 +5,8 @@ pragma solidity ^0.8.8;
 
 import {EmulatorConstants} from "step/src/EmulatorConstants.sol";
 
-import {DeploymentScript} from "../../script/Deployment.s.sol";
-import {TableTournamentParametersProvider} from "../fixtures/TableTournamentParametersProvider.sol";
+import {TableTournamentParametersProvider} from "../test/fixtures/TableTournamentParametersProvider.sol";
+import {DeploymentScript} from "./Deployment.s.sol";
 
 import {ClockBudgets} from "src/arbitration-config/ClockBudgets.sol";
 import {CartesiStateTransition} from "src/state-transition/CartesiStateTransition.sol";
@@ -14,10 +14,11 @@ import {Tournament} from "src/tournament/Tournament.sol";
 import {MultiLevelTournamentFactory} from "src/tournament/factories/MultiLevelTournamentFactory.sol";
 
 /// @notice Devnet-only PRT deployment serving the three-level test table CI
-/// and local tests run (docs/test-harness.md). Everything but the parameters
-/// provider matches `DeploymentScript.run`, and each contract is stored under
-/// the same name, so downstream deployments wire themselves to this factory
-/// unchanged.
+/// and local tests run (docs/test-harness.md). Downstream builds its devnet
+/// with this script, run from this project's root so the contracts are built
+/// with this project's settings. Everything but the parameters provider
+/// matches `DeploymentScript.run`, and each contract is stored under the same
+/// name, so downstream deployments wire themselves to this factory unchanged.
 contract DevnetGeometryDeploymentScript is DeploymentScript {
     error NotADevnet(uint256 chainId);
 

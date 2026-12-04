@@ -51,7 +51,7 @@ deployment_files=(
 case "$devnet_geometry" in
     three-level)
         geometry_files=(
-            prt/contracts/test/devnet/DevnetGeometryDeployment.s.sol
+            prt/contracts/script/DevnetGeometryDeployment.s.sol
             prt/contracts/test/fixtures/TableTournamentParametersProvider.sol
             prt/contracts/test/fixtures/TournamentParameterTableValidator.sol
         )

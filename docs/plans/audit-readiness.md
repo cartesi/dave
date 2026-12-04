@@ -21,9 +21,10 @@ at the commit that added this file; re-check them.
   scope, or trusted as upstream with `CartesiStateTransition` as the seam
   (an open question).
 
-Out of scope: everything under `test/`, including `test/devnet/` (a
-devnet-only script behind a `NotADevnet` guard) and the test-only
+Out of scope: everything under `test/`, including the test-only
 `TableTournamentParametersProvider` and `TournamentParameterTableValidator`;
+`prt/contracts/script/DevnetGeometryDeployment.s.sol` (a devnet-only script
+behind a `NotADevnet` guard);
 the off-chain clients; the rollups-contracts dependency (`Application`,
 `InputBox`, 3.0.0-beta.1), which is upstream.
 
@@ -89,9 +90,9 @@ before the freeze.
    the argument still awaits a reviewer other than its author (todo.md).
 2. Contract code shaped for tests. `_getClockModel(Seconds commitmentBudget)`
    in `prt/contracts/script/Deployment.s.sol:232` takes a parameter only the
-   devnet script varies (`test/devnet/DevnetGeometryDeployment.s.sol:63`);
+   devnet script varies (`script/DevnetGeometryDeployment.s.sol:63`);
    production passes `ArbitrationConstants.COMMITMENT_BUDGET` (:214-216).
-   Declare `test/devnet/` out of scope. The parameter stays: the devnet's
+   Declare that script out of scope. The parameter stays: the devnet's
    three-level test table runs with its own commitment budget.
 3. Geometry validation is test-only. `MultiLevelTournamentFactory`'s
    constructor checks only that its dependencies have code

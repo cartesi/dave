@@ -8,8 +8,8 @@ import {Test} from "forge-std-1.9.6/src/Test.sol";
 import {Time} from "src/tournament/libs/Time.sol";
 import {TournamentParameters} from "src/types/TournamentParameters.sol";
 
+import {DevnetGeometryDeploymentScript} from "../../script/DevnetGeometryDeployment.s.sol";
 import {TableTournamentParametersProvider} from "../fixtures/TableTournamentParametersProvider.sol";
-import {DevnetGeometryDeploymentScript} from "./DevnetGeometryDeployment.s.sol";
 
 contract DevnetGeometryHarness is DevnetGeometryDeploymentScript {
     /// @notice Deploy the three-level provider exactly as `runThreeLevel`
