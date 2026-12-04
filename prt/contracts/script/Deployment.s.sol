@@ -217,9 +217,9 @@ contract DeploymentScript is BaseDeploymentScript {
         returns (bytes memory)
     {
         return abi.encode(
-            Milliseconds.unwrap(_getCurrentChainInfo().avgBlockTime),
-            Seconds.unwrap(_getCurrentChainKindInfo().censorshipBudget),
-            Seconds.unwrap(_getInclusionBudget())
+            _getCurrentChainInfo().avgBlockTime,
+            _getCurrentChainKindInfo().censorshipBudget,
+            _getInclusionBudget()
         );
     }
 
