@@ -183,8 +183,8 @@ just prt-contracts::coverage
 just rollups-contracts::test
 ```
 
-State-transition tests require the `machine/step` submodule, FFI, and the
-yield machine image (`just programs::build-programs`):
+State-transition tests require FFI and the yield machine image
+(`just programs::build-programs`):
 
 ```bash
 just prt-contracts::test-stf

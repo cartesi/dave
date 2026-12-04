@@ -6,6 +6,12 @@ checksum = "2ee78837130cf06b456d9ef7ab70753685d9c1c9c2c5b70f24bd4c16695d0337"
 integrity = "da8336cf949f0e0667ae8360af849681e3a3e76d7e61e7a86b1a3414a158aeea"
 
 [[dependencies]]
+name = "cartesi-machine-solidity-step"
+version = "0.17.0"
+git = "https://github.com/cartesi/machine-solidity-step.git"
+rev = "78ebccd8821a4d3d6107c1db2a9cfaa6387d0443"
+
+[[dependencies]]
 name = "forge-std"
 version = "1.9.6"
 url = "https://soldeer-revisions.s3.amazonaws.com/forge-std/1_9_6_01-02-2025_20:49:10_forge-std-1.9.zip"

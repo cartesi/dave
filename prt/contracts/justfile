@@ -29,7 +29,6 @@ test-gas:
 coverage:
     #!/usr/bin/env bash
     set -euo pipefail
-    step_path=$(cd ../../machine/step && pwd -P)
     # Gas instrumentation changes the production gasleft quantity that the
     # calibration and refund-formula suites are designed to observe.
     excluded_contracts='.*(FfiTest|GasTest|RefundFormulaTest|StateTransitionTest|TournamentLifecycle.*InvariantTest)'
@@ -39,9 +38,8 @@ coverage:
       --fuzz-seed 0x5eed \
       --color never \
       --no-match-contract "$excluded_contracts" \
-      --remappings "step/=$step_path/" \
       --no-match-coverage \
-        "(^|/)(test|script|dependencies)(/|$)|(^|/)machine/step(/|$)|(^|/)src/state-transition(/|$)" \
+        "(^|/)(test|script|dependencies)(/|$)|(^|/)src/state-transition(/|$)" \
       --report summary
 
 # --threads 1: the FFI machine-snapshot helper is not safe for

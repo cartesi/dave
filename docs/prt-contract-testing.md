@@ -20,8 +20,8 @@ just prt-contracts::coverage
 just rollups-contracts::test
 ```
 
-The state-transition suites require the `machine/step` submodule, FFI, and
-the yield machine image (`just programs::build-programs`):
+The state-transition suites require FFI and the yield machine image
+(`just programs::build-programs`):
 
 ```bash
 just prt-contracts::test-stf
