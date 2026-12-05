@@ -73,8 +73,14 @@ function Dave:new(machine_path, app_address, sender, sleep_duration, snapshot_ga
     -- kill; production defaults to 64 (machine_runner/mod.rs).
     snapshot_gap = snapshot_gap or 2
 
-    -- trace, debug, info, warn, error
+    -- trace, debug or info. The lines scenarios wait on are INFO
+    -- (docs/test-harness.md), so the node never runs quieter than that.
     verbosity = verbosity or os.getenv("VERBOSITY") or 'debug'
+    if not ({ trace = true, debug = true, info = true })[verbosity:lower()] then
+        print(string.format("[Dave] verbosity %s would hide the lines scenarios wait on; using info",
+            verbosity))
+        verbosity = 'info'
+    end
 
     -- 0, 1, full
     trace_level = trace_level or os.getenv("TRACE_LEVEL") or 'full'
@@ -118,8 +124,10 @@ local function exited(pid)
     return not stat:find("%S") or stat:find("Z") ~= nil
 end
 
--- The node's line that its stop-signal handlers exist (src/lib.rs).
+-- The node's line that its stop-signal handlers exist (src/lib.rs), and
+-- the seconds a stop waits for it.
 local LISTENING = "Listening for stop signals"
+local LISTENING_LIMIT = 60
 
 -- A stop is a crash that exits 0: on SIGTERM the node ends at once,
 -- whatever its workers are doing, with status 0. Nothing else tests that
@@ -129,15 +137,20 @@ local LISTENING = "Listening for stop signals"
 --
 -- During startup a SIGTERM takes the default action, which is correct and
 -- is not an exit 0, so the stop first waits for this process to say it
--- listens. A node that dies in startup fails here.
+-- listens. A node that dies in startup, or never says so, fails here.
 function Dave:stop(limit)
     limit = limit or 5
     local handle = assert(self._handle, "node is not running")
     local listening, offset = nil, self._spawn_offset
+    local asked = os.time()
     while not listening do
         listening, offset = self:find_log(LISTENING, offset)
         if not listening then
             assert(not exited(handle.pid), "the node exited before it listened for stop signals")
+            if os.time() - asked > LISTENING_LIMIT then
+                error(string.format("the node did not log `%s` within %d s of the stop",
+                    LISTENING, LISTENING_LIMIT))
+            end
             time.sleep_ms(50)
         end
     end
