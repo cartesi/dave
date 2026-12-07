@@ -1,11 +1,17 @@
 # Dave
 
-Dave is a permissionless, interactive fraud-proof system. This repo contains the Dave software suite for rollups:
+Dave is a permissionless, interactive fraud-proof system. This repository
+holds its dispute game, Permissionless Refereed Tournaments (PRT):
 
-* Solidity smart contracts;
-* validator node in Rust;
-* a Lua commitment oracle and adversarial test actors;
-* dispute algorithm specification.
+* the Solidity dispute contracts;
+* their Foundry tests, which take state-transition proofs from the Cartesi
+  Machine emulator;
+* the deployment scripts and the canonical parameter table;
+* the documents that specify the implemented game and argue its constants.
+
+The consensus contracts that start a tournament for an application, and the
+validator node that plays one, are separate projects. Each pins a release of
+this repository.
 
 ---
 
@@ -71,76 +77,75 @@ We've published our initial research [here](https://arxiv.org/abs/2411.05463), a
 
 ---
 
-## Running Dave
+## The contracts
 
-Dave builds and runs natively.
+The tournament factory instantiates root and inner tournament clones, which
+asynchronously pair commitments and eventually produce a result.
+
+- **Permissionless participation**: anyone can join, progress, resolve, and
+  clean up tournaments, subject to bonds, clocks, and valid proofs.
+- **Sybil resistance**: every joined commitment posts a tournament-level bond.
+  The intended clock and refund bounds limit adversarial delay and resource
+  cost; these are security properties that require analysis and tests.
+- **Recursive disputes**: non-leaf matches create linked inner tournaments;
+  leaf matches resolve one state transition on-chain.
+
+This code is security-critical. Read [AGENTS.md](AGENTS.md) before changing
+it, and use the [dispute-game document](docs/dispute-game.md) for the
+implemented protocol and its assumptions. Internal reviews are preserved under
+[docs/reviews/](docs/reviews/README.md); they are records of their date, not
+current specifications or third-party assurance.
+
+### Using the contracts
+
+A Foundry project takes this repository as a Soldeer git dependency, pinned
+to a release tag:
+
+```toml
+[soldeer]
+recursive_deps = true
+
+[dependencies]
+cartesi-prt-contracts = { version = "<v>", git = "https://github.com/cartesi/dave.git", tag = "<tag>" }
+```
+
+The [build system document](docs/build-system.md#why-the-project-is-at-the-root)
+has the remappings a consumer writes and how to deploy with the bytecode a
+release was built with. Each release publishes its contract artifacts and its
+deployment addresses as assets; [CHANGELOG.md](CHANGELOG.md) says what moved.
+
+
+---
+
+## Building and testing
 
 **Dependencies:**
 
-- git
-- just
-- curl
-- sha256sum
-- A C++ compiler
-- GNU make
-- [foundry](https://github.com/foundry-rs/foundry)
-- The [Cartesi Machine](https://github.com/cartesi/machine-emulator) CLI for
-  building and running test programs
-- Lua 5.4
-- Rust
-- Docker, only for the KMS test (`just test-kms`) and the honeypot machine
-  image
-- [`xgenext2fs`](https://github.com/cartesi/genext2fs), only to build the
-  honeypot machine image (the honeypot project generates its rootfs from
-  a tarball with it)
+- git, just, curl, sha256sum, and jq
+- [Foundry](https://github.com/foundry-rs/foundry)
+- The [Cartesi Machine](https://github.com/cartesi/machine-emulator) emulator,
+  installed: its `cartesi-machine` executable and its `cartesi` Lua module.
+  It is a test tool here; the suites replay the proofs it logs
+- Lua 5.4 and luacheck
+- A C compiler and GNU make, only for the geometry benchmark
+  ([measure_constants/](measure_constants/README.md))
 
-The list above has the big pieces; the doctor commands below check the
-smaller build and test prerequisites as well.
+**Setup:**
 
-**Setup Steps:**
-
-1. **Clone the Repository:**
-   Make sure the repository is cloned locally.
-
-2. **Initialize the Environment:**
-   Choose the Cartesi Machine library provider, then run the setup command:
-
-   - A Nix or packaged provider sets `LIBCARTESI_PATH` to the absolute directory
-     containing `libcartesi.a`. Set `INCLUDECARTESI_PATH` to the absolute
-     directory containing `cm.h` and `cm-version.h` when the headers are not in
-     the conventional sibling `include/cartesi-machine` directory.
-   - With `LIBCARTESI_PATH` unset, setup prepares the pinned emulator
-     sources and Boost headers and builds the library natively with `slirp=no`.
-
-   ```bash
-   just setup-local
-   ```
-
-   Any set `LIBCARTESI_PATH` selects the external provider; an empty or invalid
-   value is an error rather than a request to fall back to source. See the
-   [machine integration guide](machine/README.md) for the release and
-   intermediary-commit workflows.
-
-### Checking your setup
-
-At any point, run:
 ```bash
-just doctor       # build/check readiness, including echo and yield images
-just doctor-e2e   # full E2E images, devnet, and E2E state
-just doctor-all   # both scopes
+just setup    # compiler, Solidity dependencies, and the yield machine image
+just doctor   # diagnose a checkout; every problem prints its fixing command
 ```
-Each command prints the fix for anything missing. Keeping E2E artifacts out of
-the base doctor, except for the echo/yield images used by standard Rust tests,
-prevents an otherwise check-ready checkout from appearing permanently
-unhealthy. `just --list` shows every available recipe, and `just check` is the
-pre-commit gate.
 
-### Running Examples
+**Checks:**
 
-The repository includes end-to-end tests for PRT Dave:
+```bash
+just check    # the pre-commit gate, and what CI runs
+```
 
-- **Rollups test harness:**
-  Follow the instructions in the [end-to-end test README](test/e2e/rollups/README.md).
+`just check` runs the format check, the Lua lint, the build tooling tests, and
+every suite. `just --list` shows the focused recipes, and
+[docs/build-system.md](docs/build-system.md) says how the pieces are wired.
 
 
 ---
@@ -148,10 +153,12 @@ The repository includes end-to-end tests for PRT Dave:
 ## Documentation
 
 The knowledge base lives in [docs/](docs/) - start with
-[docs/README.md](docs/README.md). It covers the commitment construction
-([computation-hash](docs/computation-hash.md)), the epoch and dispute
-lifecycle, the node architecture, the test harness, and the build system.
-Agent-facing context and repo conventions are in [AGENTS.md](AGENTS.md).
+[docs/README.md](docs/README.md). It covers the implemented game
+([dispute-game](docs/dispute-game.md)), the commitment construction
+([computation-hash](docs/computation-hash.md)), the reasoning behind the
+clocks and constants ([dimensioning](docs/dimensioning.md)), the refund
+accounting, the tests, and the build system. Agent-facing context and repo
+conventions are in [AGENTS.md](AGENTS.md).
 
 ---
 
