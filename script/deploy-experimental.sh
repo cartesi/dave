@@ -9,9 +9,9 @@ cd "${BASH_SOURCE%/*}/.."
 chain_ids=(
     10         # OP Mainnet
     8453       # Base Mainnet
-    42161      # Arbitrum One (the node does not start there)
+    42161      # Arbitrum One (the sling node refuses to start there)
     84532      # Base Sepolia
-    421614     # Arbitrum Sepolia (the node does not start there)
+    421614     # Arbitrum Sepolia (the sling node refuses to start there)
     11155420   # OP Sepolia
 )
 

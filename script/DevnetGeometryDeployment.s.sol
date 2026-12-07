@@ -13,8 +13,8 @@ import {CartesiStateTransition} from "src/state-transition/CartesiStateTransitio
 import {Tournament} from "src/tournament/Tournament.sol";
 import {MultiLevelTournamentFactory} from "src/tournament/factories/MultiLevelTournamentFactory.sol";
 
-/// @notice Devnet-only PRT deployment serving the three-level test table CI
-/// and local tests run (docs/test-harness.md). Downstream builds its devnet
+/// @notice Devnet-only PRT deployment serving the three-level test table,
+/// the small table consumers run their tests on. Downstream builds its devnet
 /// with this script, run from this project's root so the contracts are built
 /// with this project's settings. Everything but the parameters provider
 /// matches `DeploymentScript.run`, and each contract is stored under the same
