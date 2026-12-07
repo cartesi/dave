@@ -1,37 +1,8 @@
 name: setup-tools
 description: Install base tools
-inputs:
-  target:
-    description: 'Architecture to build for (if Rust is setup)'
-    required: false
-    default: 'x86_64-unknown-linux-gnu'
-  rust-version:
-    description: 'Rust version to install (if Rust is setup)'
-    required: false
-    # Keep in step with the release container (rust:1.94-trixie in
-    # build.yml); the workspace uses post-1.86 std APIs.
-    default: '1.94'
-  setup-rust:
-    description: 'Whether to setup Rust'
-    required: false
-    default: 'true'
-outputs:
-  installed-foundry-version:
-    description: 'The version of Foundry that was installed'
-    value: ${{ steps.set-foundry-version.outputs.version }}
 runs:
   using: composite
   steps:
-    - name: Install Rust
-      uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
-      if: ${{ inputs.setup-rust == 'true' }}
-      with:
-        components: rustfmt,clippy
-        target: ${{ inputs.target }}
-        toolchain: ${{ inputs.rust-version }}
-        cache-on-failure: false
-        cache-bin: false
-
     - name: Install just
       shell: bash
       run: |
@@ -72,7 +43,7 @@ runs:
         version: ${{ steps.set-foundry-version.outputs.version }}
 
     # This Foundry cannot download the pinned solc on Linux arm64; elsewhere
-    # the recipe only checks that its pin follows the projects'.
+    # the recipe only checks that its pin follows the project's.
     - name: Install solc where Foundry cannot
       shell: bash
       run: just install-solc

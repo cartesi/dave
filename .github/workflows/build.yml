@@ -20,8 +20,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
 
       - name: Setup tools
         uses: ./.github/actions/setup-tools
@@ -29,325 +27,22 @@ jobs:
       - name: Install Cartesi Machine
         uses: ./.github/actions/cartesi-machine
 
-      # The state-transition suites need the PRT dependencies and the real
-      # yield image used by their Lua proof generator; the full-stack leaf-proof
-      # gas witnesses also compile the Rollups project. Devnet and echo are E2E
-      # inputs.
-      - name: Prepare PRT state-transition inputs
-        run: |
-          just prt-contracts::install-deps
-          just rollups-contracts::install-deps
-          just programs::download-deps
-          just programs::build-yield
+      # Dependencies, and the yield image the state-transition suites and
+      # the gas witnesses take their proofs from.
+      - name: Setup
+        run: just setup
 
-      - name: Build, format check and test prt contracts
-        run: |
-          just prt-contracts::check-fmt
-          just prt-contracts::build-smart-contracts
-          just prt-contracts::test-disputes
-          just prt-contracts::test-stf
-          just prt-contracts::test-stf-fuzzy
-
-      - name: PRT refund-gas witnesses (Tournament and full-stack leaf proof)
-        timeout-minutes: 30
-        run: just test-prt-gas
-
-  rollups-contracts:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-
-      - name: Download PRT contracts
-        run: |
-          just prt-contracts::install-deps
-
-      - name: Download Rollups contracts
-        run: |
-          just rollups-contracts::install-deps
-
-      - name: Build, format check and test Dave consensus contracts
-        run: |
-          just rollups-contracts::check-fmt
-          just rollups-contracts::build-smart-contracts
-          just rollups-contracts::test
-
-  e2e:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-      - name: Install Cartesi Machine
-        uses: ./.github/actions/cartesi-machine
-      - name: Download PRT contracts
-        run: |
-          just prt-contracts::install-deps
-      - name: Download Rollups contracts
-        run: |
-          just rollups-contracts::install-deps
-      - name: Build devnet
-        run: |
-          just rollups-contracts::build-devnet
-      - name: Download deps
-        run: |
-          just programs::download-deps
-      - name: Rust build
-        run: |
-          just build-rust-workspace
-      # The released CLI half; the Rust lane runs the node's half.
-      - name: Test computation-hash release corpus (CLI)
-        timeout-minutes: 10
-        run: |
-          just test-computation-hash-corpus-cli
-      - name: Build echo and yield
-        run: |
-          just programs::build-programs
-      # The Rust lane checks the runner against these goldens; only this
-      # lane has the released CLI that computes them.
-      - name: Test reference CLI goldens
-        timeout-minutes: 10
-        run: |
-          just test-reference-cli-goldens
-      # One step keeps one scenario list (test/e2e/rollups/justfile); the
-      # Lua scenario deadline turns a hang into a failure.
-      - name: Test e2e smoke
-        timeout-minutes: 90
-        run: |
-          just e2e-smoke
-      - name: Upload e2e logs
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: e2e-logs
-          path: |
-            test/e2e/rollups/_smoke/
-            test/e2e/rollups/dave*.log*
-            test/e2e/rollups/anvil*.log*
-          if-no-files-found: warn
-          retention-days: 7
-
-
-  build:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-
-      - name: Install dependencies
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
-            build-essential git curl \
-            libslirp-dev \
-            libclang-dev \
-            liblua5.4-dev lua5.4 lua-check \
-            xxd jq sqlite3 libc6 clang
-
-      # Source acquisition and verification belong to the machine lifecycle;
-      # CI only installs the resulting native build. The upstream prefix is
-      # /usr, matching the paths shipped by the release package.
-      - name: Install Cartesi Machine
-        run: |
-          just machine::prepare-release
-          just machine::prepare-boost
-          make -C machine/emulator -j"$(nproc)" release=yes slirp=no
-          sudo make -C machine/emulator release=yes slirp=no install
-          test -f /usr/lib/libcartesi.a
-          test -f /usr/include/cartesi-machine/cm.h
-          echo "LIBCARTESI_PATH=/usr/lib" >> "$GITHUB_ENV"
-          echo "INCLUDECARTESI_PATH=/usr/include/cartesi-machine" >> "$GITHUB_ENV"
-
-      # Rust integration tests consume echo, yield, and the devnet bundle.
-      - name: Prepare Rust test inputs
-        run: |
-          just prt-contracts::install-deps
-          just rollups-contracts::install-deps
-          just rollups-contracts::build-devnet
-          just programs::download-deps
-          just programs::build-programs
-
-      # Keep Rust and Lua failures legible here. Contract and build-tooling
-      # portions of `just check` have their own jobs or focused scripts.
-      - name: Rust fmt
-        run: |
-          just check-fmt-rust-workspace
-
-      - name: Clippy
-        run: |
-          just clippy-rust-workspace
-
-      - name: Solidity license identifiers
-        run: |
-          just check-solidity-license
-
-      - name: Lua lint
-        run: |
-          just lint-lua
-
-      - name: Lua client unit tests
-        run: |
-          just test-lua-client
-
-      - name: Build tooling regressions
-        run: |
-          just test-build-tooling
-
-      - name: Rust build
-        run: |
-          just build-rust-workspace
-
-      - name: Rust test workspace
-        run: |
-          just test-rust-workspace
-
-      - name: KMS signer tests
-        run: |
-          just test-kms
-
-      - name: Engine machine integration tests
-        run: |
-          just test-engine-machine
-
-      - name: Computation-hash release corpus (node)
-        timeout-minutes: 15
-        run: |
-          just test-computation-hash-corpus-dave
-
-      - name: Node harness tests
-        run: |
-          just test-node-harness
-
-  build-release-node:
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            target: x86_64-unknown-linux-gnu
-            os: ubuntu-24.04
-          - arch: arm64
-            target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
-    runs-on: ${{ matrix.os }}
-    container:
-      image: rust:1.94-trixie
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-
-      - name: Setup dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-          build-essential git curl \
-          liblua5.4-dev lua5.4 \
-          libclang-dev \
-          xxd jq sqlite3
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-        with:
-          setup-rust: false
-
-      - name: Contracts
-        run: |
-          just prt-contracts::install-deps
-          just rollups-contracts::install-deps
-          just bind
-
-      - name: Prepare Cartesi Machine source
-        run: |
-          just machine::prepare-release
-          just machine::prepare-boost
-
-      # From the repository root, in the workspace, edition and lockfile
-      # the release build below uses.
-      - name: Cartesi Machine Sys
-        run: |
-          cargo build --release -p cartesi-machine-sys --target ${{ matrix.target }}
-
-      # Runs the library this lane built: a uarch cycle and a uarch reset on
-      # a machine that needs no image, checked against the pristine uarch
-      # hash, one of the generated sources; and the header against the
-      # library. The recipe names the two tests and fails unless both ran.
-      - name: Exercise Cartesi Machine source provider
-        run: |
-          just test-machine-provider --release --target ${{ matrix.target }}
-
-      - name: Build release
-        env:
-          # The node's startup line names this tag; off a tag it says unreleased.
-          CARTESI_SLING_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-        run: |
-          cargo build --release -p cartesi-sling-node --target ${{ matrix.target }}
-          cp -v ./target/${{ matrix.target }}/release/cartesi-sling-node cartesi-sling-node
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: cartesi-sling-node-linux-${{ matrix.arch }}
-          path: |
-            ./cartesi-sling-node
-          if-no-files-found: error
-          retention-days: 1
-
-  release-node:
-    needs: [prt-contracts, rollups-contracts, e2e, build, build-release-node, release-contracts]
-    runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-          - arch: arm64
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Create directory
-        run: mkdir -p upload
-
-      - name: Extract version from tag
-        id: extract_version
-        run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: cartesi-sling-node-linux-${{ matrix.arch }}
-
-      - name: Change node binary file permissions
-        run: chmod 755 cartesi-sling-node
-
-      - name: Compress node binary
-        run: tar -czf "$FILEPATH" cartesi-sling-node
-        env:
-          FILEPATH: upload/cartesi-sling-node-${{ steps.extract_version.outputs.version }}-${{ matrix.arch }}.tar.gz
-
-      - name: Upload assets to release on GitHub
-        run: gh release upload "$TAG" upload/* --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+      # The local gate, so the two cannot drift: formatting, Lua lint, the
+      # build tooling's own tests and every suite. The timeout turns a hung
+      # machine process into a failure.
+      - name: Check
+        timeout-minutes: 60
+        run: just check
 
   release-contracts:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
 
       - name: Create directory
         run: |
@@ -364,68 +59,41 @@ jobs:
 
       - name: Setup tools
         uses: ./.github/actions/setup-tools
-        id: setup
 
-      - name: Download contracts
-        run: |
-          just prt-contracts::install-deps
-          just rollups-contracts::install-deps
+      - name: Download dependencies
+        run: just install-deps
 
-      - name: Build PRT Core contracts
-        working-directory: ./prt/contracts
-        run: |
-          forge clean
-          forge build src
-
-      - name: Build Cartesi Rollups PRT contracts
-        working-directory: ./cartesi-rollups/contracts
+      - name: Build contracts
         run: |
           forge clean
           forge build src
 
       - name: Compress contract artifacts
-        run: tar -czf "$FILEPATH" prt/contracts/out cartesi-rollups/contracts/out
+        run: tar -czf "$FILEPATH" out
         env:
-          FILEPATH: upload/cartesi-rollups-prt-${{ steps.extract_version.outputs.version }}-contract-artifacts.tar.gz
+          FILEPATH: upload/cartesi-prt-contracts-${{ steps.extract_version.outputs.version }}-artifacts.tar.gz
 
       # Each archive takes the deployments directory as its simulation left
       # it (hence the rm), so the deploy scripts stay the only chain lists.
       - name: Simulate deployment to the supported chains (Ethereum and Sepolia)
-        working-directory: ./cartesi-rollups/contracts
         run: |
           ./script/deploy-mainnets.sh
           ./script/deploy-testnets.sh
 
       - name: Compress supported chain deployment addresses
-        run: tar -czf "$FILEPATH" -C cartesi-rollups/contracts deployments
+        run: tar -czf "$FILEPATH" deployments
         env:
-          FILEPATH: upload/cartesi-rollups-prt-${{ steps.extract_version.outputs.version }}-deployment-addresses.tar.gz
+          FILEPATH: upload/cartesi-prt-contracts-${{ steps.extract_version.outputs.version }}-deployment-addresses.tar.gz
 
       - name: Simulate deployment to the experimental chains
-        working-directory: ./cartesi-rollups/contracts
         run: |
           rm -rf deployments
           ./script/deploy-experimental.sh
 
       - name: Compress experimental chain deployment addresses
-        run: tar -czf "$FILEPATH" -C cartesi-rollups/contracts deployments
+        run: tar -czf "$FILEPATH" deployments
         env:
-          FILEPATH: upload/cartesi-rollups-prt-${{ steps.extract_version.outputs.version }}-deployment-addresses-experimental.tar.gz
-
-      # The release bundle deploys the production contracts and geometry,
-      # not the three-level test table CI runs.
-      - name: Build devnet
-        env:
-          DEVNET_GEOMETRY: canonical
-        run: |
-          just rollups-contracts::build-devnet
-
-      - name: Compress complete devnet bundle
-        run: |
-          tar -czf "$FILEPATH" -C cartesi-rollups/contracts \
-            deployments/31337 state.json state.fingerprint
-        env:
-          FILEPATH: upload/cartesi-rollups-prt-${{ steps.extract_version.outputs.version }}-anvil-${{ steps.setup.outputs.installed-foundry-version }}.tar.gz
+          FILEPATH: upload/cartesi-prt-contracts-${{ steps.extract_version.outputs.version }}-deployment-addresses-experimental.tar.gz
 
       - name: Upload packaged contract artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -436,7 +104,7 @@ jobs:
           retention-days: 1
 
   publish-contracts:
-    needs: [prt-contracts, rollups-contracts, e2e, build, build-release-node, release-contracts]
+    needs: [prt-contracts, release-contracts]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
