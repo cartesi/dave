@@ -32,7 +32,7 @@ Procedure, per document:
    code bug. Verify deeply, then either fix the doc with evidence or
    raise the discrepancy.
 
-Sweep order when doing general maintenance: the AGENTS.md files, then
+Sweep order when doing general maintenance: `AGENTS.md`, then
 docs/README.md's reading list, then the doc nearest the most recent
 refactor (git log tells you where the churn was).
 
