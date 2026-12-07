@@ -4,13 +4,4 @@ set -euo pipefail
 
 cd "${BASH_SOURCE%/*}/.."
 
-roots=(
-    '../../prt/contracts'
-    'dependencies/cartesi-rollups-contracts-3.0.0-beta.1'
-    '.'
-)
-
-for root in "${roots[@]}"
-do
-    forge script --root "$root" DeploymentScript "$@"
-done
+forge script DeploymentScript "$@"
