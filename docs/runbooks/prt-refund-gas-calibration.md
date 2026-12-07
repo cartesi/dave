@@ -1,7 +1,7 @@
 # PRT refund gas calibration
 
 This runbook defines the maintained procedure for measuring and changing the
-gas-unit allocations in `prt/contracts/src/tournament/libs/Gas.sol`. The
+gas-unit allocations in `src/tournament/libs/Gas.sol`. The
 procedure is deliberately manual: a reviewer defines the supported execution
 envelope, retains the expensive reachable witnesses, and checks every
 propagated accounting and deployment effect.
@@ -24,16 +24,16 @@ Paths in this table are relative to the repository root.
 
 | Concern | Source |
 | --- | --- |
-| Production action allocations | `prt/contracts/src/tournament/libs/Gas.sol` |
-| Price policy, role-specific terminal maxima, and bond formula | `prt/contracts/src/tournament/libs/Bond.sol` |
-| Retained Tournament-only witnesses | `prt/contracts/test/gas/TournamentGas.t.sol` |
-| Leaf-proof witnesses | `prt/contracts/test/gas/LeafProofGasFfi.t.sol` |
-| Leaf-proof envelope and reference provider | `prt/contracts/test/fixtures/ReferenceProvider.sol` |
-| Reserve algebra and population properties | `prt/contracts/test/accounting/RefundReserve.t.sol` |
-| Exact refund formula and cap boundaries | `prt/contracts/test/accounting/RefundFormula.t.sol` |
-| Callback and per-clone lock behavior | `prt/contracts/test/accounting/RefundCallbacks.t.sol` |
-| Compiler, optimizer, and EVM settings | Both contracts projects' `foundry.toml` files |
-| Solidity dependency revisions | Both contracts projects' `soldeer.lock` files |
+| Production action allocations | `src/tournament/libs/Gas.sol` |
+| Price policy, role-specific terminal maxima, and bond formula | `src/tournament/libs/Bond.sol` |
+| Retained Tournament-only witnesses | `test/gas/TournamentGas.t.sol` |
+| Leaf-proof witnesses | `test/gas/LeafProofGasFfi.t.sol` |
+| Leaf-proof envelope and reference provider | `test/fixtures/ReferenceProvider.sol` |
+| Reserve algebra and population properties | `test/accounting/RefundReserve.t.sol` |
+| Exact refund formula and cap boundaries | `test/accounting/RefundFormula.t.sol` |
+| Callback and per-clone lock behavior | `test/accounting/RefundCallbacks.t.sol` |
+| Compiler, optimizer, and EVM settings | `foundry.toml` |
+| Solidity dependency revisions | `soldeer.lock` |
 
 The gas tests observe the production `PartialBondRefund` event; they do not add
 instrumentation to `Tournament`. Formula and callback tests establish payment
@@ -45,11 +45,6 @@ Cartesi state transition, on proofs the emulator logs, and stands a reference
 provider in for the second, whose call costs a stated allowance. The project
 that owns a provider holds it to that allowance in its own tests
 ([Leaf proofs and the data provider](#leaf-proofs-and-the-data-provider)).
-
-While the consensus contracts are in this repository, their earlier leaf
-suite (`cartesi-rollups/contracts/test/gas/`), which runs the same witnesses
-through the InputBox and `DaveConsensus`, also runs under `just test-prt-gas`
-and `just measure-prt-gas`.
 
 ## What is measured
 
@@ -110,7 +105,7 @@ the production cap bind before the event exposes the uncapped units.
 Run from a clean repository root inside the repository development environment:
 
 ```bash
-direnv exec . just measure-prt-gas
+direnv exec . just measure-gas
 ```
 
 The recipe verifies the required Forge release; it does not install it. It
@@ -118,12 +113,10 @@ records:
 
 - the Git revision and clean state;
 - the exact Forge version;
-- both projects' effective Solidity, optimizer, IR, and EVM settings;
-- hashes of both projects' configuration, lockfiles, and installed
-  dependencies;
+- the effective Solidity, optimizer, IR, and EVM settings;
+- a hash of the installed dependencies, solidity-step among them; and
 - the yield-machine root, Lua version, Cartesi Machine version, and resolved
-  native Cartesi Lua module; and
-- recursive submodule revisions.
+  native Cartesi Lua module.
 
 Also record the operating system and architecture. Use a fresh checkout or CI
 job for an accepted run and restore dependencies from the lockfile.
@@ -135,7 +128,7 @@ inside `direnv exec`:
 
 ```bash
 direnv exec . bash -lc \
-  'export PATH=/absolute/path/to/release-foundry:$PATH; just measure-prt-gas'
+  'export PATH=/absolute/path/to/release-foundry:$PATH; just measure-gas'
 ```
 
 Prepending outside `direnv exec` is insufficient because the development
@@ -146,7 +139,7 @@ For exploratory work only:
 
 ```bash
 ALLOW_DIAGNOSTIC_GAS_MEASUREMENT=1 \
-  direnv exec . just measure-prt-gas
+  direnv exec . just measure-gas
 ```
 
 Never approve constants from a diagnostic report. Reproduce the result on the
@@ -202,8 +195,8 @@ flow differs.
 ## 4. Run and interpret
 
 ```bash
-direnv exec . just measure-prt-gas
-direnv exec . just test-prt-gas
+direnv exec . just measure-gas
+direnv exec . just test-gas
 ```
 
 The verbose report prints the measured units, reviewed minimum, rounded
@@ -242,11 +235,12 @@ As of the 2026-10-11 calibration, Ethereum Mainnet's
 and 8.46% of the block. Treat that as dated evidence, not a permanent
 constant.
 
-The node pads each estimate by half again, at least 650,000 units, and stops
-the limit at the cap (`gas_limit_for` in
-`cartesi-rollups/node/src/provider.rs`). A retained maximum above about
-11.18M units (the cap over 1.5) therefore loses part of its headroom under
-the cap.
+A client that pads its gas estimates narrows this further. The sling
+validator node, as of its 3.0.0-beta.1 release, pads each estimate by half
+again, at least 650,000 units, and stops the limit at the cap, so a retained
+maximum above about 11.18M units (the cap over 1.5) would lose part of its
+headroom there. The rule is the node's; read it there before relying on
+the figure.
 
 ## 5. Change an allocation
 
@@ -257,9 +251,9 @@ For one action family:
 3. rerun the report on the candidate;
 4. recompute every legal terminal sequence and each role-specific maximum,
    and update the policy checkpoint in `RefundReserve.t.sol`;
-5. recompute work reserves and join bonds for supported heights, and the
-   node README's funding floor, which counts the bonds and the largest
-   whole-transaction diagnostic; and
+5. recompute work reserves and join bonds for supported heights, and state
+   them in the changelog with the largest whole-transaction diagnostic: a
+   validator's funding floor is derived from both; and
 6. record the environment, measurements, derived values, tests, and
    deployment-artifact status.
 
@@ -295,11 +289,10 @@ review deployment artifacts and every CREATE2-derived address before release.
 Run at least:
 
 ```bash
-direnv exec . just prt-contracts::check-fmt
-direnv exec . just test-prt-gas
-direnv exec . just prt-contracts::test-disputes
-direnv exec . just rollups-contracts::test
-direnv exec . just prt-contracts::compatibility-hashes
+direnv exec . just check-fmt
+direnv exec . just test-gas
+direnv exec . just test-disputes
+direnv exec . just compatibility-hashes
 git diff --check
 ```
 
@@ -311,9 +304,9 @@ addresses. These hashes expose impact rather than promising that internal
 values remain equal, and they do not substitute for inspecting an unexpected
 diff.
 
-Do not modify the off-chain node in a gas-calibration commit. A proof-format or
-geometry change that requires client coordination belongs in its own review
-sequence.
+A gas-calibration change moves allocations and nothing else. A proof-format
+or geometry change, which every client must follow, belongs in its own change
+and its own release.
 
 ## 8. Record a constant change
 
@@ -321,7 +314,7 @@ Record only when a `Gas.sol` constant changes. A run whose witnesses pass
 needs no record. Record:
 
 - candidate revision and clean state;
-- toolchain, compiler settings, lockfile, dependencies, submodules, OS, and
+- toolchain, compiler settings, lockfile, dependencies, OS, and
   architecture;
 - supported geometry and proof/input envelope;
 - every retained measurement, margin, selected allocation, and deliberately
@@ -354,7 +347,7 @@ Repeat the complete procedure after changes to:
 - target-chain transaction or block gas limits and calldata repricing; or
 - the set of supported successful branches.
 
-A small diff is not an exemption: rerun `just test-prt-gas`. The one-sided
+A small diff is not an exemption: rerun `just test-gas`. The one-sided
 witnesses decide whether a constant must move.
 
 ## Leaf proofs and the data provider
@@ -362,7 +355,7 @@ witnesses decide whether a constant must move.
 `WIN_LEAF_MATCH` is configured as a provisional reference-path subsidy, not a
 finite proof-class ceiling. It is selected for an envelope of two numbers,
 which `LeafProofEnvelope` states
-(`prt/contracts/test/fixtures/ReferenceProvider.sol`): the largest input
+(`test/fixtures/ReferenceProvider.sol`): the largest input
 (`INPUT_BYTES`), and what the data provider's call may cost its caller at it
 (`PROVIDER_GAS`). The selected witness runs `Tournament.winLeafMatch ->
 CartesiStateTransition -> ReferenceProvider` on the proof the emulator logs
