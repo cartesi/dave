@@ -8,25 +8,24 @@ at the commit that added this file; re-check them.
 
 ## Candidate scope
 
-- `prt/contracts/src/`: `Tournament` and its libraries,
+- `src/`: `Tournament` and its libraries,
   `MultiLevelTournamentFactory`, `CanonicalTournamentParametersProvider`,
   `ClockBudgets`, `ArbitrationConstants`, and `CartesiStateTransition`.
-- `cartesi-rollups/contracts/src/`: `DaveConsensus` and `DaveAppFactory`
-  with their interfaces.
-- The deployment scripts: `prt/contracts/script/Deployment.s.sol` and
-  `BaseDeploymentScript.sol`; `cartesi-rollups/contracts/script/`
-  `Deployment.s.sol`, `deploy.sh`, `deploy-mainnets.sh`, `deploy-testnets.sh`
-  and `deploy-experimental.sh`.
-- `machine/step` (the generated Solidity uarch, solidity-step v0.17): in
-  scope, or trusted as upstream with `CartesiStateTransition` as the seam
+- The deployment scripts: `script/Deployment.s.sol` and
+  `BaseDeploymentScript.sol`, with `deploy.sh`, `deploy-mainnets.sh`,
+  `deploy-testnets.sh` and `deploy-experimental.sh`.
+- solidity-step (the generated Solidity uarch, v0.17, a Soldeer dependency):
+  in scope, or trusted as upstream with `CartesiStateTransition` as the seam
   (an open question).
+- `DaveConsensus` and `DaveAppFactory`, the consumer that instantiates
+  these tournaments: they live in rollups-contracts, and whether one audit
+  covers both repositories is an open question below.
 
 Out of scope: everything under `test/`, including the test-only
 `TableTournamentParametersProvider` and `TournamentParameterTableValidator`;
-`prt/contracts/script/DevnetGeometryDeployment.s.sol` (a devnet-only script
+`script/DevnetGeometryDeployment.s.sol` (a devnet-only script
 behind a `NotADevnet` guard);
-the off-chain clients; the rollups-contracts dependency (`Application`,
-`InputBox`, 3.0.0-beta.1), which is upstream.
+and the off-chain clients.
 
 ## Trust boundaries to hand the auditor
 
@@ -40,20 +39,20 @@ the off-chain clients; the rollups-contracts dependency (`Application`,
   (below), and a provider's table must be validated before use and stay
   stable for its factory's lifetime (dispute-game.md:608-610).
 - The base layer may censor the honest party for at most `C` in total per
-  root dispute; chain support is stated in prt/contracts/AGENTS.md, "Trust
-  boundary and assumptions".
-- `machine/step` and the emulator agree on the uarch transition;
+  root dispute; chain support is stated in AGENTS.md, "Trust boundary and
+  assumptions".
+- solidity-step and the emulator agree on the uarch transition;
   `CM_MARCHID` names the release they agree on (computation-hash.md).
-- `InputBox` integrity (cartesi-rollups/contracts/AGENTS.md).
-- Foreclosure is the application layer's backstop, by its guardian;
-  sentries only shorten the staging wait (epoch-lifecycle.md, "Consensus
-  layer").
+- The data provider answers each input's Merkle root correctly. For
+  Cartesi Rollups that is `DaveConsensus` over the `InputBox`, and the
+  statement of it is the consensus contracts'.
+- What happens to a result the tournament cannot settle or got wrong is the
+  consumer's: for Cartesi Rollups, the staging period and the guardian's
+  foreclosure, stated with `DaveConsensus`.
 
 ## Explicit non-claims to hand the auditor
 
-From prt/contracts/AGENTS.md ("Explicit non-claims"),
-cartesi-rollups/contracts/AGENTS.md ("Explicit non-claims") and
-dispute-game.md:
+From AGENTS.md ("Explicit non-claims") and dispute-game.md:
 
 - No general recursive liveness proof: neither termination nor a delay
   bound. Honest survival under `C`, and a correct winner if the root
@@ -67,14 +66,9 @@ dispute-game.md:
   commitments.
 - Non-Ethereum time and fee conformance is not established.
 - The leaf-proof refund is not a universal proof-class gas ceiling.
-- Sentry agreement does not prove a result correct; there is no on-chain
-  recovery for a lost sentry-manager key.
 - Nothing bounds the delay a backlog past the input span adds to later
   inputs; the aggregate-throughput assumption remains separate
   (dimensioning.md).
-- `newDaveApp` is permissionless: anyone who knows a pair's arguments can
-  create it, which starts epoch 0, and the pair is undefended until a
-  validator runs (cartesi-rollups/contracts/AGENTS.md).
 
 ## Pre-audit items
 
@@ -82,14 +76,14 @@ Each is a script, test, CI or docs change except where noted; all can land
 before the freeze.
 
 1. R19, the honest-survival model: landed as
-   `prt/contracts/test/properties/HonestSurvivalInvariant.t.sol` with its argument
+   `test/properties/HonestSurvivalInvariant.t.sol` with its argument
    in dimensioning.md. The campaign's one finding (F-01, the one-level
    in-flight reserve) was a bytecode change to `ClockBudgets`, made before
    the freeze. The second contracts audit extended the search to one to
    four levels (`MultiLevelHonestSurvival.t.sol`, `DefendedWalk.t.sol`);
    the argument still awaits a reviewer other than its author (todo.md).
 2. Contract code shaped for tests. `_getClockModel(Seconds commitmentBudget)`
-   in `prt/contracts/script/Deployment.s.sol:232` takes a parameter only the
+   in `script/Deployment.s.sol:232` takes a parameter only the
    devnet script varies (`script/DevnetGeometryDeployment.s.sol:63`);
    production passes `ArbitrationConstants.COMMITMENT_BUDGET` (:214-216).
    Declare that script out of scope. The parameter stays: the devnet's
@@ -111,15 +105,13 @@ before the freeze.
    allowance short by the in-flight inclusion is a fixed loss of `G`, which
    at one level was the whole margin (F-01); an accumulating drain needs
    per-row or understated budgets.
-4. The deployment path, and a runbook it lacks. `deploy.sh` runs three Forge
-   scripts in order (PRT, the rollups-contracts dependency, Dave); every
-   address is CREATE2 with a zero salt over the full initcode
-   (`prt/contracts/script/BaseDeploymentScript.sol:53-64`); Dave's script
-   finds the PRT factory by name
-   (`cartesi-rollups/contracts/script/Deployment.s.sol:17`); release CI only
-   simulates deployment and publishes the addresses as release assets, one
-   for Ethereum and Sepolia and one for the experimental chains
-   (`.github/workflows/build.yml:422-431`). `docs/runbooks/` holds only the
+4. The deployment path, and a runbook it lacks. `script/deploy.sh` runs the
+   one Forge script; every address is CREATE2 with a zero salt over the full
+   initcode (`_create2` in `script/BaseDeploymentScript.sol`); a consumer's
+   deployment finds the factory by name in the deployment records; release
+   CI only simulates deployment and publishes the addresses as release
+   assets, one for Ethereum and Sepolia and one for the experimental chains
+   (the `release-contracts` job of `.github/workflows/build.yml`). `docs/runbooks/` holds only the
    gas runbook. Write a deployment runbook: chains, parameters, broadcast,
    address verification against the release asset, post-deploy checks (a
    node started against the deployment checks geometry, `CM_MARCHID`, and
@@ -134,20 +126,21 @@ before the freeze.
    name but silently imports stale extra names, so deploy from a clean
    checkout.
 5. `CM_MARCHID`. `CartesiStateTransition` imports it from solidity-step
-   (v0.17), as it does `UARCH_PRISTINE_STATE_HASH`, and a node unit test
-   holds both to the linked emulator's. A new node refuses a deployment whose
-   values differ from its library's. One case would still start silently (a
+   (v0.17), as it does `UARCH_PRISTINE_STATE_HASH`, and
+   `EmulatorConstantsFfiTest` holds both, with the rest of step's generated
+   constants, to the installed emulator's. The sling node refuses a
+   deployment whose values differ from its library's. One case would still start silently (a
    lead): a step change that keeps both values while changing other
    semantics, as between two release candidates of one emulator version.
 6. The leaf-proof gas witnesses in CI: done. `Gas.WIN_LEAF_MATCH =
-   5,536,000` (`prt/contracts/src/tournament/libs/Gas.sol:35`), the largest
-   allocation, is witnessed only by the 13 FFI tests in
-   `prt/contracts/test/gas/LeafProofGasFfi.t.sol` (the maximum input
+   5,536,000` (`src/tournament/libs/Gas.sol`), the largest
+   allocation, is witnessed only by the FFI tests in
+   `test/gas/LeafProofGasFfi.t.sol` (the maximum input
    measured 5,034,630 with the provider allowance), which
-   `prt-contracts::test-disputes` excludes. The calldata refund calibration (cartesi/dave#287) and the
-   events calibration (cartesi/dave#297) accepted them by manual runs; the
-   `prt-contracts` CI job now runs `just test-prt-gas`, so a change that
-   pushes a leaf proof past its allocation fails CI.
+   `just test-disputes` excludes. The calldata refund calibration
+   (cartesi/dave#287) and the events calibration (cartesi/dave#297) accepted
+   them by manual runs; CI now runs them with the rest of `just check`, so a
+   change that pushes a leaf proof past its allocation fails CI.
 7. The pinned compiler against its bug list. The pin is solc 0.8.38, moved
    from 0.8.30 with the second contracts audit (N-02): 0.8.30 was inside
    the range of a Yul optimizer bug (stale knowledge-base bookkeeping,
@@ -156,8 +149,8 @@ before the freeze.
    no bug for 0.8.38 on 2026-11-10. Re-run the check at the freeze: fetch
    `docs/bugs_by_version.json` from ethereum/solidity and, for each entry
    that names the pinned version, either show its conditions are absent
-   from the compiled-in sources (ours, `machine/step`, the rollups-contracts
-   libraries) or pin a fixed compiler.
+   from the compiled-in sources (ours, solidity-step's and OpenZeppelin's) or
+   pin a fixed compiler.
 
 The refill review's release-evidence item ("Remaining assurance work", 3) is
 covered elsewhere: the gas calibration by the events calibration
@@ -165,11 +158,10 @@ covered elsewhere: the gas calibration by the events calibration
 calldata refund calibration
 (reviews/2026-10-02-prt-calldata-refund-calibration), active real-machine
 tall-leaf differentials by the leaf builder's active-big-cycle differential
-(cartesi/dave#287), dense height-38 performance by
-measurements/node-vs-emulator.md and the leaf rate in constants.md, with the
-validator-grade hardware confirmation in todo.md; full E2E is the per-PR
-smoke, since dense disputes left e2e by design when the suite was cut to the
-black-box smoke (cartesi/dave#287).
+(cartesi/dave#287), dense height-38 performance by the node's measurements
+and the leaf rate in measurements/constants.md, with the validator-grade
+hardware confirmation in todo.md. The end-to-end evidence is the node's and
+lives with it.
 
 ## Freeze and audit identity
 
@@ -179,14 +171,13 @@ moves its address and every address built from it (build-system.md,
 "Deployment generations"). The audited commit must therefore be identifiable
 against the released one:
 
-- `just prt-contracts::compatibility-hashes` (`prt/contracts/justfile:69-95`)
-  fingerprints only `Tournament` and `MultiLevelTournamentFactory`: wire
+- `just compatibility-hashes` fingerprints only `Tournament` and
+  `MultiLevelTournamentFactory`: wire
   ABI, storage layout, and creation and runtime bytecode with and without
   metadata. Extend it to `CanonicalTournamentParametersProvider` (the
-  canonical switch changed it), `CartesiStateTransition` (the v0.22 and
-  v0.23 step bumps changed it, and upstream PR #390 will), `DaveConsensus` and
-  `DaveAppFactory`.
-- Record its output and a clean `just measure-prt-gas` at the audit commit
+  canonical switch changed it) and `CartesiStateTransition` (the v0.22 and
+  v0.23 step bumps changed it, and upstream PR #390 will).
+- Record its output and a clean `just measure-gas` at the audit commit
   and again at the release commit. Equal metadata-free fingerprints show
   that a later change was source-only.
 - After the freeze, `src/` takes only audit fixes, each through the
@@ -241,8 +232,9 @@ a wire break: it lands before the freeze or waits for the next generation
 
 ## Open questions
 
-- Scope: `prt/contracts` only, or also `DaveConsensus` and `DaveAppFactory`,
-  the deployment scripts, and `machine/step` with `CartesiStateTransition`.
+- Scope: this repository only, or also `DaveConsensus` and `DaveAppFactory`
+  in rollups-contracts; the deployment scripts; and solidity-step with
+  `CartesiStateTransition`.
 - The firm and the date.
 - Whether R19 gates the audit's start or is handed to the auditors with the
   scope.
