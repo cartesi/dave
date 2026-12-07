@@ -3,8 +3,8 @@
 # soldeer.lock does not name. Soldeer installs `<name>-<version>` and keeps
 # the old directory after a version bump. The leftover is no compiler input
 # (remappings are versioned), but it enters every digest taken over
-# dependencies/: the gas measurement's pin and the devnet fingerprint. The
-# prune only deletes, so it works offline.
+# dependencies/, the gas measurement's pin among them. The prune only
+# deletes, so it works offline.
 set -euo pipefail
 
 cd "${1:-.}"
