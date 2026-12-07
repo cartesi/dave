@@ -23,7 +23,7 @@
 package.path = (arg[0]:match("^(.*/)") or "./") .. "?.lua;" .. package.path
 local encoding = require "proof_encoding"
 
-local image = "../../test/programs/yield/machine-image"
+local image = "test/programs/yield/machine-image"
 local args = { ... }
 
 local function integer(text)

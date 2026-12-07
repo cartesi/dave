@@ -1,18 +1,14 @@
-BINDINGS_DIR := "./bindings-rs/src/contract"
-BIND_STAMP := "./bindings-rs/src/.bind-stamp"
 DEPLOYMENTS_DIR := "./deployments"
 
 default: build
 
-build: build-smart-contracts bind
+build:
+    forge build
 
-# remove compiler output, generated bindings and deployment records
+# remove compiler output and deployment records
 clean:
     forge clean
-    rm -rf {{BINDINGS_DIR}} {{BIND_STAMP}} {{DEPLOYMENTS_DIR}}
-
-build-smart-contracts:
-    forge build
+    rm -rf {{DEPLOYMENTS_DIR}}
 
 test-all: test-disputes test-stf test-stf-fuzzy
 
@@ -21,7 +17,7 @@ test-disputes:
 
 # validate every retained refund-gas witness against the configured allocations
 test-gas:
-    ../../script/machine-image-fingerprint.sh verify yield
+    ./script/machine-image-fingerprint.sh verify yield
     forge test --match-path "test/gas/*" --ffi
 
 # The stateful invariants run in test-disputes. Their deterministic companion
@@ -45,13 +41,13 @@ coverage:
 
 # replay proofs the emulator logs through the state-transition adapter
 test-stf:
-    ../../script/machine-image-fingerprint.sh verify yield
+    ./script/machine-image-fingerprint.sh verify yield
     forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \
       --no-match-test ".*Fuzzy" --ffi
 
 # the fuzz cases of the same suites
 test-stf-fuzzy:
-    ../../script/machine-image-fingerprint.sh verify yield
+    ./script/machine-image-fingerprint.sh verify yield
     forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \
       --match-test ".*Fuzzy" --ffi
 
@@ -97,11 +93,4 @@ compatibility-hashes:
 # install the locked dependencies and prune versions the lock no longer names
 install-deps:
     forge soldeer install
-    ../../script/soldeer-prune.sh
-
-# regenerate Rust bindings only when their inputs changed
-bind:
-    "{{ source_directory() / "../../script/contract-bindings.sh" }}" generate prt
-
-bind-force: && bind
-    rm -rf {{BINDINGS_DIR}} {{BIND_STAMP}}
+    ./script/soldeer-prune.sh

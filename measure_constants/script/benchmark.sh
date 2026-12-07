@@ -3,7 +3,7 @@ set -euo pipefail
 
 script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 measure_dir="$(CDPATH= cd -- "${script_dir}/.." && pwd -P)"
-repo_root="$(CDPATH= cd -- "${measure_dir}/../.." && pwd -P)"
+repo_root="$(CDPATH= cd -- "${measure_dir}/.." && pwd -P)"
 readonly script_dir measure_dir repo_root
 readonly programs_dir="${repo_root}/test/programs"
 readonly dependency_checker="${programs_dir}/script/download-deps.sh"
