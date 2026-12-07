@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Reproduce every retained PRT refund-gas measurement and its environment: the
-# Tournament-only and leaf-proof witnesses in prt/contracts, then the leaf
-# proofs through the InputBox and DaveConsensus here. The pins live in this
-# file; the dependency digest covers both projects' trees, so it runs from
-# this directory with these find arguments.
+# Reproduce every retained refund-gas measurement and its environment: the
+# Tournament-only and the leaf-proof witnesses in test/gas. The pins live in
+# this file; the dependency digest is taken from the repository root with
+# these find arguments.
 set -euo pipefail
 
 readonly EXPECTED_FOUNDRY_VERSION="1.5.1-v1.5.1"
-readonly EXPECTED_DEPENDENCIES_SHA256="4b99d8c319347a7e523208595a23b394a515013e857ff774eaf0eb359b931bf1"
+readonly EXPECTED_DEPENDENCIES_SHA256="ab0f397bee108515c2fa99a7fa7daa5a8d1829808f029b97c6efbfb6efe7010d"
 readonly EXPECTED_MACHINE_HASH="0196c1b3866fa686317c0ab7aa6097b09cfdc1d04aa3892122125f7f73b48970"
 readonly EXPECTED_FOUNDRY_CONFIG='{"solc":"0.8.38","via_ir":true,"optimizer":true,"optimizer_runs":200,"evm_version":"prague"}'
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-contracts_dir=$(cd -- "$script_dir/.." && pwd -P)
-cd "$contracts_dir"
+cd "$script_dir/.."
 
 diagnostic="${ALLOW_DIAGNOSTIC_GAS_MEASUREMENT:-0}"
 foundry_overrides=$(env | sed -n '/^FOUNDRY_/p')
@@ -53,28 +51,22 @@ if [ "$actual_version" != "$EXPECTED_FOUNDRY_VERSION" ]; then
         "$actual_version" >&2
 fi
 
-prt_dir=../../prt/contracts
-read_config() {
-    (cd "$1" && forge config --json | jq -c \
-        '{solc, via_ir, optimizer, optimizer_runs, evm_version}')
-}
-effective_config=$(read_config .)
-prt_effective_config=$(read_config "$prt_dir")
-for config in "$effective_config" "$prt_effective_config"; do
-    if [ "$config" != "$EXPECTED_FOUNDRY_CONFIG" ]; then
-        if [ "$diagnostic" != "1" ]; then
-            printf 'error: unexpected effective Foundry config: %s\n' \
-                "$config" >&2
-            exit 1
-        fi
-        printf 'warning: unexpected effective config: %s\n' "$config" >&2
+effective_config=$(forge config --json | jq -c \
+    '{solc, via_ir, optimizer, optimizer_runs, evm_version}')
+if [ "$effective_config" != "$EXPECTED_FOUNDRY_CONFIG" ]; then
+    if [ "$diagnostic" != "1" ]; then
+        printf 'error: unexpected effective Foundry config: %s\n' \
+            "$effective_config" >&2
+        exit 1
     fi
-done
+    printf 'warning: unexpected effective config: %s\n' \
+        "$effective_config" >&2
+fi
 
 # Soldeer may retain nested Git metadata, and dependencies may contain build
 # output. Neither is a compiler input or stable across equivalent restores.
 dependency_digest=$( \
-    find dependencies ../../prt/contracts/dependencies -type f \
+    find dependencies -type f \
     ! -path '*/.git/*' ! -name '.git' \
     ! -path '*/broadcast/*' ! -path '*/cache/*' \
     ! -path '*/deployments/*' ! -path '*/out/*' -print0 \
@@ -85,9 +77,8 @@ if [ "$dependency_digest" != "$EXPECTED_DEPENDENCIES_SHA256" ]; then
         printf 'error: unexpected dependency digest: %s\n' \
             "$dependency_digest" >&2
         printf '%s\n' \
-            'hint: run just prt-contracts::install-deps and' \
-            'just rollups-contracts::install-deps, which restore the locked' \
-            'versions and prune the ones the locks no longer name' >&2
+            'hint: run just install-deps, which restores the locked versions' \
+            'and prunes the ones the lock no longer names' >&2
         exit 1
     fi
     printf 'warning: unexpected dependency digest: %s\n' \
@@ -107,7 +98,7 @@ for tool in lua cartesi-machine; do
 done
 
 machine_hash=$( \
-    cartesi-machine-stored-hash ../../test/programs/yield/machine-image)
+    cartesi-machine-stored-hash test/programs/yield/machine-image)
 machine_hash=${machine_hash#0x}
 if [ "$machine_hash" != "$EXPECTED_MACHINE_HASH" ]; then
     if [ "$diagnostic" != "1" ]; then
@@ -128,17 +119,13 @@ cartesi_lua_hash=$(sha256sum "$cartesi_lua" | cut -d' ' -f1)
 printf 'revision: %s\n' "$revision"
 printf '%s\n' "$version_output"
 printf 'effective config: %s\n' "$effective_config"
-printf 'prt effective config: %s\n' "$prt_effective_config"
 printf 'dependencies sha256: %s\n' "$dependency_digest"
 printf 'yield machine hash: %s\n' "$machine_hash"
 printf 'lua: %s\n' "$lua_version"
 printf '%s\n' "$machine_version"
 printf 'cartesi lua module: %s\n' "$cartesi_lua"
 printf 'cartesi lua module sha256: %s\n' "$cartesi_lua_hash"
-sha256sum foundry.toml soldeer.lock \
-    "$prt_dir/foundry.toml" "$prt_dir/soldeer.lock"
-git submodule status --recursive
+sha256sum foundry.toml soldeer.lock
 
-(cd "$prt_dir" && forge test --force --threads 1 --color never \
-    --match-path "test/gas/*" --ffi -vv)
-"$script_dir/test-prt-leaf-gas.sh" --force --color never -vv
+forge test --force --threads 1 --color never \
+    --match-path "test/gas/*" --ffi -vv
