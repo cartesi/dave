@@ -2,13 +2,38 @@
 
 ## Unreleased
 
+This repository now holds the PRT dispute contracts alone. The consensus
+contracts (`DaveConsensus`, `DaveAppFactory`) and the validator node left it,
+with their tests and documents. Each is released from its own repository and
+pins a release of this one, so their changes since v3.0.0-beta.1 are not
+listed here.
+
 ### Contracts
 
-- `DaveAppFactory` exposes `getTournamentFactory()` (`IDaveAppFactory`): the
-  tournament factory every pair's consensus instantiates its root
-  tournaments from, readable before a pair exists, so a deployer can check
-  the parameter table before sending `newDaveApp`. An added view; the
-  factory's deterministic address moves.
+- Every deterministic address of a PRT deployment moves, with no change to
+  compiled code. solidity-step is now a Soldeer git dependency at its release
+  tag, the commit the submodule pinned, where it was a path outside the
+  Foundry project. The compiler records the remappings in each contract's
+  metadata, and the metadata's hash ends the creation bytecode an address is
+  derived from, so the new `step/` remapping moves every contract. A
+  reworded comment in `Gas.sol` moves `Tournament` and
+  `MultiLevelTournamentFactory` for the same reason. Without the metadata
+  hash, the creation bytecode of all sixteen contracts under `src/` is what
+  it was. The addresses to use are in this release's deployment-address
+  assets.
+- The Foundry project is at the repository root (`src/`, `script/`, `test/`,
+  `foundry.toml`), where it was under `prt/contracts/`. Another Foundry
+  project can take this repository as a Soldeer git dependency pinned to a
+  release tag, and `recursive_deps = true` then installs solidity-step and
+  OpenZeppelin at the versions these contracts are tested with.
+  `docs/build-system.md` shows what a consumer writes, and how it deploys
+  with a release's own bytecode. The move changes no bytecode.
+- `Gas.WIN_LEAF_MATCH` keeps its value, 5,536,000, and is now stated as the
+  tournament's own leaf-proof work plus an allowance for the data provider's
+  call: 2,081,000 gas at an input of 65,536 bytes (`LeafProofEnvelope` in
+  `test/fixtures/ReferenceProvider.sol`). The witnesses here measure with a
+  reference provider whose call costs that allowance; whoever owns a real
+  provider holds it to the two numbers in its own tests.
 - Base and Base Sepolia (chains 8453 and 84532) are registered at 200 ms
   blocks instead of 2 s, their block time since Base's Denim upgrade
   (mainnet on 2026-11-05). `block.number` counts those blocks, so a table
@@ -20,88 +45,44 @@
 - Chain 13370 (Cannon's) is no longer registered: nothing deploys there.
 - The devnet (chain 31337) is modeled at 1 s blocks instead of 12 s. A
   devnet has no block time of its own, and local chains mine about a block
-  per second or on demand. On the release's `-anvil-` asset an
-  action now has 300 blocks to land and a leaf commitment 7,200 blocks to
-  be built, and an epoch settles no sooner than 8,400 blocks after it
-  seals: at a block per second, the wall-clock budgets of every other
-  chain. The old 600 blocks were 10 minutes there, for a build that takes
-  tens. The asset's parameters provider, and every contract deployed from
-  it, moves address. The three-level test table that CI and local tests run
-  keeps its 25 and 150 blocks.
+  per second or on demand. The canonical table deployed there now gives an
+  action 300 blocks to land and a leaf commitment 7,200 blocks to be built,
+  under a maximum allowance of 8,400 blocks: at a block per second, the
+  wall-clock budgets of every other chain. The old 600 blocks were 10
+  minutes there, for a build that takes tens. Its parameters provider, and
+  every contract deployed from it, moves address. The three-level test table
+  (`script/DevnetGeometryDeployment.s.sol`) keeps its 25 and 150 blocks.
 
-### Node
+### Release assets
 
-A simplification of the node: guards that re-checked what the provider, the
-local disk, the contracts or the operator already ensure are removed, and
-every stop is now a crash. What an honest node computes, its commitments and
-proofs, does not change; when and whether it submits changes only as listed
-below. Data directories from v3.0.0-beta.1 stay valid.
-
-- SIGTERM and SIGINT end the node at once with status 0, as a crash would;
-  the workers are no longer drained, and a restart resumes as after any
-  crash. A stop timeout needs no room for a drain. The node logs
-  `Listening for stop signals` from when this holds: a signal earlier,
-  during startup, takes the default action. A worker that fails ends
-  the process at once with its own status, and the other workers are not
-  drained either: in a restart loop that the runner or the reader causes,
-  the node may send nothing until it is repaired, where one tick used to
-  finish per restart. The supervisor policy is unchanged and is now stated
-  in one place in the README.
-- A revert-protecting relay is recommended on Ethereum L1 as cost
-  protection, no longer described as required: without one the node stays
-  correct but pays for each honest step another transaction copies first.
-  The startup notice for a missing `--blockchain-http-submit-endpoint` is
-  INFO, not WARN.
-- A call whose gas estimate fails for any reason is skipped and planned
-  again on the next tick; the 15M gas limit it used to be sent with is gone.
-  The next call of the batch takes its nonce, so a skipped move can find
-  that call pending on the next tick and wait for its inclusion, as a move
-  does behind any pending claim or refund. A join the signer cannot fund
-  now pages after 5 minutes instead of on its first tick.
-- A read-only template image is caught by the seed's own open of its copy
-  instead of a scan of write bits: it still fails the first start with exit
-  30 and names `--template-path`, as does any other failure of that open.
-- A snapshot directory that has vanished is reported and pages after 5
-  minutes, instead of a panic (exit 101) for the runner or a re-crossing
-  for a dispute; rebuild the data directory. The node no longer re-proves
-  its stored settlement proofs on every read: DaveConsensus checks them at
-  staging.
-- A provider whose latest head lags its finalized one no longer fails the
-  dispute's tick: the node observes at the finalized head.
-- A child tournament is joined once its creation is finalized, with no
-  second read of every standing. After a long commitment build every
-  dispute action, not only a join, is planned from the view taken before
-  the build: a child whose creation finalizes meanwhile is joined, and a
-  reorg that drops the node's own move is answered, a polling interval
-  later than before.
-- A sentry's claim is sent while the epoch is unaccepted, also past the
-  claim staging period, so its dissent stays on chain ahead of acceptance.
-- Foreclosure is read at one site: on a dispute tick with a consensus step
-  due, after that step's own views, where it vetoes the step. It was read on
-  every tick once the dispute had a result, and a failed read there failed
-  the whole tick, its refunds included.
-- A second write of a boundary or settlement row (local damage) is an
-  ordinary error, retried and paged after 5 minutes, instead of being
-  absorbed when equal or panicking when not.
-- Ingestion errors that may come from missing logs name their remedy (a
-  complete provider, or a rebuilt data directory) in the error itself, and a
-  seal that ends below the stored inputs names both possible causes. The
-  dispute's planning errors no longer print a cause twice, and an overdue
-  settlement step or refund names its own cost instead of a dispute clock.
+- The assets are `cartesi-prt-contracts-<version>-artifacts.tar.gz` (the
+  compiler output of `src/`), `-deployment-addresses.tar.gz` (Ethereum and
+  Sepolia) and `-deployment-addresses-experimental.tar.gz` (the other
+  registered chains). They were named `cartesi-rollups-prt-<version>-...`,
+  the first one `-contract-artifacts`, and held the consensus contracts as
+  well.
+- No devnet state (the `-anvil-` asset) and no node binary is published from
+  this repository.
 
 ### For developers
 
-- The prototype commitment builder in `cartesi-rollups/node/tests/common` is
-  retired; a real-machine test compares the dispute facade with a tree built
-  from an independent scratch replay. The Lua client and the Solidity step
-  remain the cross-implementation oracles.
-- `just check` does not run the node's anvil and real-machine suites:
-  `just test-node-harness` and `just test-engine-machine`, now named in
-  AGENTS.md.
-- The e2e `stf_all` scenario runs the two epochs nothing else reaches, and
-  `simple` asserts the transition its dispute seals on.
-- The `measure` example's stress profile, its `--profile` flag and
-  `just measure-stress` are gone, with the stale stress report.
+- The state-transition suites and the leaf-proof gas witnesses take their
+  proofs from the Cartesi Machine emulator alone: its CLI
+  (`--log-state-transition`) where the CLI can run the case, its Lua module
+  where it cannot (`test/step/`). The Lua client that built them left.
+  `EmulatorConstantsFfiTest` holds every constant solidity-step generates to
+  the installed emulator.
+- An installed emulator release is a requirement, in place of the emulator
+  submodule, the Rust toolchain and the machine bindings. `just setup` and
+  then `just check` is the whole gate, and CI runs those two recipes.
+- The recipes are the root justfile's: `just test-disputes`, `test-stf`,
+  `test-stf-fuzzy`, `test-gas`, `measure-gas`, `compatibility-hashes`, where
+  they were `prt-contracts::` module recipes or carried a `prt` in their
+  name.
+- The node's documents, the end-to-end tests, the Lua client, and the echo,
+  stress and honeypot machine images left this repository. The documents
+  that stay state what the contracts define and what they assume of a
+  participant; `AGENTS.md` says how a change here reaches a consumer.
 
 ## v3.0.0-beta.1
 
