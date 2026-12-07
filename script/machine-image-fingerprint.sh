@@ -41,34 +41,19 @@ sha256_file() {
 
 producer_script() {
     case "$1" in
-        echo) printf '%s\n' test/programs/script/build-echo.sh ;;
         yield) printf '%s\n' test/programs/script/build-yield.sh ;;
-        stress) printf '%s\n' test/programs/script/build-stress.sh ;;
-        honeypot) printf '%s\n' test/programs/script/build-honeypot.sh ;;
         *) return 2 ;;
     esac
 }
 
-deployment_address() {
-    local contract_name=$1
-    local deployment="cartesi-rollups/contracts/deployments/31337/${contract_name}.txt"
-
-    if [ ! -f "$deployment" ]; then
-        echo "error: missing devnet deployment: $deployment" >&2
-        return 1
-    fi
-    cat "$deployment"
-}
-
 inputs_digest() {
     local program=$1
-    local machine_version machine_path machine_hash emulator_pin
+    local machine_version machine_path machine_hash
     local producer producer_hash
-    local generator_hash honeypot_pin portal_address token_address
     local linux_hash rootfs_hash
 
     case "$program" in
-        echo|yield|stress|honeypot) ;;
+        yield) ;;
         *)
             echo "error: unsupported test program: $program" >&2
             return 2
@@ -89,14 +74,6 @@ inputs_digest() {
     machine_version="${machine_version%%$'\n'*}"
     machine_path=$(command -v cartesi-machine)
     machine_hash=$(sha256_file "$machine_path") || return $?
-    if ! emulator_pin=$(git rev-parse :machine/emulator 2>/dev/null); then
-        echo "error: cannot read the emulator gitlink from the Git index" >&2
-        return 2
-    fi
-    if [[ ! "$emulator_pin" =~ ^[0-9a-f]{40}$ ]]; then
-        echo "error: invalid emulator gitlink in the Git index: $emulator_pin" >&2
-        return 2
-    fi
     producer=$(producer_script "$program") || {
         echo "error: no producer is registered for test program: $program" >&2
         return 2
@@ -107,31 +84,14 @@ inputs_digest() {
     fi
     producer_hash=$(sha256_file "$producer") || return $?
 
-    if [ "$program" = honeypot ]; then
-        if ! command -v jq >/dev/null; then
-            echo "error: jq is required to fingerprint the Honeypot image" >&2
-            return 2
+    for input in linux.bin rootfs.ext2; do
+        if [ ! -f "test/programs/$input" ]; then
+            echo "error: missing machine-image input: test/programs/$input" >&2
+            return 1
         fi
-        generator_hash=$(sha256_file \
-            test/programs/honeypot/generate-devnet-honeypot-config.sh) || return $?
-        # The pinned commit lives in the programs justfile, not the producer.
-        # A commit passed at build time is not recorded.
-        honeypot_pin=$(grep -E '^HONEYPOT_REF :=' test/programs/justfile) || {
-            echo "error: no HONEYPOT_REF pin in test/programs/justfile" >&2
-            return 2
-        }
-        portal_address=$(deployment_address Erc20Portal) || return 1
-        token_address=$(deployment_address TestFungibleToken) || return 1
-    else
-        for input in linux.bin rootfs.ext2; do
-            if [ ! -f "test/programs/$input" ]; then
-                echo "error: missing machine-image input: test/programs/$input" >&2
-                return 1
-            fi
-        done
-        linux_hash=$(sha256_file test/programs/linux.bin) || return $?
-        rootfs_hash=$(sha256_file test/programs/rootfs.ext2) || return $?
-    fi
+    done
+    linux_hash=$(sha256_file test/programs/linux.bin) || return $?
+    rootfs_hash=$(sha256_file test/programs/rootfs.ext2) || return $?
 
     {
         printf 'machine-image-inputs-v2\n'
@@ -140,17 +100,8 @@ inputs_digest() {
         printf 'producer-sha256=%s\n' "$producer_hash"
         printf 'cartesi-machine=%s\n' "$machine_version"
         printf 'cartesi-machine-binary=%s\n' "$machine_hash"
-        printf 'emulator-gitlink=%s\n' "$emulator_pin"
-
-        if [ "$program" = honeypot ]; then
-            printf 'honeypot-config-generator=%s\n' "$generator_hash"
-            printf 'honeypot-pin=%s\n' "$honeypot_pin"
-            printf 'erc20-portal=%s\n' "$portal_address"
-            printf 'test-fungible-token=%s\n' "$token_address"
-        else
-            printf 'linux.bin=%s\n' "$linux_hash"
-            printf 'rootfs.ext2=%s\n' "$rootfs_hash"
-        fi
+        printf 'linux.bin=%s\n' "$linux_hash"
+        printf 'rootfs.ext2=%s\n' "$rootfs_hash"
     } | sha256sum | cut -d' ' -f1
 }
 

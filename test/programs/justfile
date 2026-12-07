@@ -1,55 +1,12 @@
-set positional-arguments
+# remove the yield image and its receipt
+clean:
+  rm -rf -- yield/machine-image yield/machine-image.fingerprint \
+    yield/machine-image.fingerprint.pending
+  rm -f -- yield/machine-image.fingerprint.tmp.*
 
-# remove a program's image and its receipt (and the honeypot's build project)
-clean PROGRAM:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  program=$1
-  case "$program" in
-    echo|yield|stress) ;;
-    honeypot) rm -rf honeypot/project ;;
-    *)
-      echo "error: unsupported test program: $program" >&2
-      exit 2
-      ;;
-  esac
-  rm -rf -- "$program/machine-image" \
-    "$program/machine-image.fingerprint" \
-    "$program/machine-image.fingerprint.pending"
-  rm -f -- "$program"/machine-image.fingerprint.tmp.*
-
-# yield
-build-yield: (clean "yield")
+# build the image the state-transition and gas suites run
+build-yield: clean
   ./script/build-yield.sh
-
-# stress: the compute-heavy workload. Each input burns a deterministic
-# ~2^29 big cycles by hashing 8 MB of zeros with sha256sum. Several
-# level-0 leaf spans per input are therefore fully active - the
-# worst-case replay shape the measurement baseline needs.
-# build the synthetic instruction-heavy measurement sample
-build-stress: (clean "stress")
-  ./script/build-stress.sh
-
-# echo
-build-echo: (clean "echo")
-  ./script/build-echo.sh
-
-# The honeypot is an opt-in e2e fixture, built from source so that any
-# honeypot commit, released or not, can be tested. Its released snapshots
-# (v3.0.1) predate the pinned Cartesi Machine and do not load; once a compatible
-# release ships, a sha-pinned snapshot download can replace this build and its
-# docker dependency. The image fingerprint records this pin but not a REF
-# passed at build time: rebuild by hand after building another commit.
-HONEYPOT_REF := "23b31c06f0537cbd33f996f4ecf1ef6bea8363b3" # cartesi/honeypot#37
-
-# Just has no named arguments, so REF=<commit> arrives literally; the
-# prefix is stripped so that spelling works like a bare <commit>.
-# build the honeypot image from a honeypot commit (requires docker)
-build-honeypot REF=HONEYPOT_REF: (clean "honeypot")
-  ./script/build-honeypot.sh "${1#REF=}"
-
-# required lightweight fixtures
-build-programs: build-yield build-echo
 
 # acquire both pinned release inputs without discarding valid cached copies
 [script]
