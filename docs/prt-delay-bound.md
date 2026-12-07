@@ -35,7 +35,7 @@ matches are sealed-inner, the parent-local count is
 carrying the bounded resolution obligation.
 
 The executable
-[`ConcurrentRecursivePopulation.t.sol`](../prt/contracts/test/properties/ConcurrentRecursivePopulation.t.sol)
+[`ConcurrentRecursivePopulation.t.sol`](../test/properties/ConcurrentRecursivePopulation.t.sol)
 trace pins one production instance of this accounting: four parent commitments
 form two sealed matches, the two linked children coexist with the same deadline,
 and each child reduces four live commitments to one over two timeout waves before
@@ -419,7 +419,7 @@ its closure, whoever joins it. Against a correct side that responds within
 whatever the Sybil spent, and the child-return refill restores it, so every
 delegation the adversary forces costs about `A` of settlement. The root's
 dangling slot holds a second Sybil's full paused clock for free. The traces in
-`prt/contracts/test/properties/DelayPerRootBond.t.sol` (small two-level geometry,
+`test/properties/DelayPerRootBond.t.sol` (small two-level geometry,
 extrapolated to the canonical table at Ethereum budgets, `A` about 51,100
 blocks, `G = 25`, `T = 600`) give:
 
@@ -449,9 +449,9 @@ same call, the survivor expires on its seal turn, and the correct side claims
 and re-dangles for the next release. With `delta` the correct side's response
 latency, about `(A + (h - 2)G) / ((h / 2) delta + G + 1)` claims meet it one
 by one after closure, at two bonds each and with no clock cost to the correct
-side (`prt/contracts/test/properties/StaggeredReleaseWork.t.sol`). At the canonical
+side (`test/properties/StaggeredReleaseWork.t.sol`). At the canonical
 root height 54 that is about 988 matches at `delta = 1` and 75 at
 `delta = G`, each 27 advances and one timeout claim, inside roughly one
 allowance after closure. Settlement delay is unchanged by the count; what the
-count sizes is the node's throughput and the provider's capacity
-(plans/provider-requirements.md).
+count sizes is a validator node's throughput and its RPC provider's
+capacity, which the node's own documents dimension.

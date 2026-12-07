@@ -3,8 +3,8 @@
 This document states the reserve argument behind PRT joins, progress refunds,
 the terminal winner payment, and residual burning. It owns the algebra and its
 economic interpretation. Current action allocations and price parameters live
-in [`Gas.sol`](../prt/contracts/src/tournament/libs/Gas.sol) and
-[`Bond.sol`](../prt/contracts/src/tournament/libs/Bond.sol); current callback
+in [`Gas.sol`](../src/tournament/libs/Gas.sol) and
+[`Bond.sol`](../src/tournament/libs/Bond.sol); current callback
 and recovery behavior lives in [`dispute-game.md`](dispute-game.md).
 
 The bond has no separately maintained Sybil-principal component. It is the
@@ -113,15 +113,15 @@ is already self-interested, and subsidizing that call from the balance being
 recovered would make the reserve argument circular.
 
 The executable population and reserve models live in
-[`RefundReserve.t.sol`](../prt/contracts/test/accounting/RefundReserve.t.sol).
+[`RefundReserve.t.sol`](../test/accounting/RefundReserve.t.sol).
 The same identities are checked on the production Tournament: with every
 refund at its action cap, including the tightest case where each match
 consumes its whole reserve
-([`ReserveAtRefundCaps.t.sol`](../prt/contracts/test/accounting/ReserveAtRefundCaps.t.sol)),
+([`ReserveAtRefundCaps.t.sol`](../test/accounting/ReserveAtRefundCaps.t.sol)),
 and after every step of random schedules at one level and at two levels
 with real leaf children
-([`ProductionReserveSingleLevel.t.sol`](../prt/contracts/test/accounting/ProductionReserveSingleLevel.t.sol),
-[`ProductionReserveTwoLevel.t.sol`](../prt/contracts/test/accounting/ProductionReserveTwoLevel.t.sol)).
+([`ProductionReserveSingleLevel.t.sol`](../test/accounting/ProductionReserveSingleLevel.t.sol),
+[`ProductionReserveTwoLevel.t.sol`](../test/accounting/ProductionReserveTwoLevel.t.sol)).
 Those are traces and seeded samples with a stub for the leaf proof, not a
 proof over schedules.
 
