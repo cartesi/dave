@@ -5,7 +5,8 @@ the terminal winner payment, and residual burning. It owns the algebra and its
 economic interpretation. Current action allocations and price parameters live
 in [`Gas.sol`](../src/tournament/libs/Gas.sol) and
 [`Bond.sol`](../src/tournament/libs/Bond.sol); current callback
-and recovery behavior lives in [`dispute-game.md`](dispute-game.md).
+and recovery behavior lives in [`dispute-game.md`](dispute-game.md), "Bonds
+and refunds".
 
 The bond has no separately maintained Sybil-principal component. It is the
 configured work reserve for one match. This makes allocation changes propagate
@@ -49,18 +50,23 @@ and sealed-inner paths are legal only in non-leaf tournaments:
 
 `Bond.terminalAllocation(isLeafTournament)` factors these paths into direct
 timeout and the selected sealed family. The current maxima are 5,665,000 gas
-units for leaf tournaments and 651,000 for non-leaf tournaments. The
-independent accounting tests enumerate every legal path for each role. A new
+units for leaf tournaments and 651,000 for non-leaf tournaments.
+`testFuzzCurrentLegalPathsFitMatchWorkReserve` in
+[`RefundReserve.t.sol`](../test/accounting/RefundReserve.t.sol) enumerates
+every legal path for each role and holds the largest to the reserve. A new
 successful terminal path must be added to both production and that role's
 model. Changing an existing allocation flows automatically through `E_r`,
 `W_r(h)`, and `B_r(h)` when that path becomes or remains the role maximum.
 
 The formula assumes valid positive geometry. Nothing at runtime rejects a
-zero-height table - `Bond.bondValue(0)` returns a defined but meaningless
-value - so zero-height rejection is enforced only by the pre-deployment
-test gate (`test/fixtures/TournamentParameterTableValidator.sol`, run by
-`test/config/*.t.sol`), which must be pointed at any new table before it
-ships.
+zero-height table: `Bond.bondValue` returns a defined but meaningless value
+at height zero, and such a tournament accepts its first join and panics at
+its first pairing (`Match.create`). Zero-height rejection is enforced only
+by the pre-deployment test gate
+(`test/fixtures/TournamentParameterTableValidator.sol`, run on the canonical
+table by `test/config/TournamentParameterTableValidator.t.sol` and on every
+test table by `test/fixtures/TableTournamentParametersProvider.sol`), which
+must be pointed at any new table before it ships.
 
 ## Tournament-wide reserve proof
 
@@ -184,25 +190,27 @@ is bounded: `Gas.TX` per action in a batch that pays the intrinsic cost once
 (about a fifth of an advance's allocation); for a recipient that also builds
 the block, its own priority fee up to `Bond.REFUND_PRIORITY_FEE_CAP` (a fifth
 of the 50 gwei work price); and the gap between the 16 units metered per
-leaf-proof byte and what that byte costs to supply. Sent as calldata, the
-maximum input's zero bytes leave under about 0.8M units. A wrapper contract
+leaf-proof byte and what that byte costs to supply. Sent as calldata, an
+all-zero maximum input leaves under about 0.8M units (12 units per zero
+byte). A wrapper contract
 can instead rebuild authenticated bytes in memory (zero input bytes, or
 pristine-subtree siblings from its own code), so the gap can approach the
 whole metered component: 16 units per byte of the fixed proof length, about
-1.5M at the maximum input's 94,180 bytes, within the action's cap. A fourth
-source needs no batching, building or calldata trick: a match-deleting
-action clears storage, and the `gasleft()` delta does not net the credit
-the caller gets back for it. On the retained witnesses any plain account
-is refunded 17,500 to 35,700 units above its receipt cost on a timeout
-win, a double elimination, a child propagation or a child elimination,
-again within the action's cap.
+1.5M at the maximum input's proof (93,964 bytes at the 2026-10-11
+calibration), within the action's cap. A fourth source needs no batching,
+building or calldata trick: a match-deleting action clears storage, and the
+`gasleft()` delta does not net the credit the caller gets back for it.
+Measured on the retained witnesses at the second contracts audit
+([N-06](reviews/2026-11-10-contracts-audit/REVIEW.md)), any plain account is
+refunded 17,500 to 35,700 units above its receipt cost on a timeout win, a
+double elimination, a child propagation or a child elimination, again
+within the action's cap.
 
 The same measurement gives the other side of the non-guarantee. A caller
 who is not refunded for what the meter does not see is short about 12,300
 units on each advance and 31,000 to 39,000 on each seal, and a join, which
 is never refunded, costs 181,000 to 300,000: roughly a million units per
-forced root-plus-child match before the leaf proof (second contracts
-audit, N-06).
+forced root-plus-child match before the leaf proof (the same record).
 
 Adding an independent attacker loss would be a new policy. Doubling the work
 reserve without increasing refund liability would merely disguise that stake
@@ -213,8 +221,10 @@ should introduce and justify the independent component explicitly.
 
 The current design deliberately leaves these as separate decisions:
 
-- the finite state-transition proof and input envelope, if any, that a leaf
-  subsidy promises to cover;
+- whether the envelope `Gas.WIN_LEAF_MATCH` is sized at (`LeafProofEnvelope`
+  in `test/fixtures/ReferenceProvider.sol`: one input size and one provider
+  allowance) becomes a promise of what a leaf subsidy covers, which it is
+  not today;
 - selection of the work-price and priority-fee caps from deployment policy;
   and
 - whether no-winner tournament balances should gain a permissionless burn
