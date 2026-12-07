@@ -32,14 +32,12 @@ readonly url="https://binaries.soliditylang.org/linux-arm64/${build}"
 
 # A compiler bump must move this pin with it, on every platform, or the
 # Linux arm64 build would be the only place to notice.
-for project in prt/contracts cartesi-rollups/contracts; do
-    pinned="$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "${repo_root}/${project}/foundry.toml")"
-    if [[ "$pinned" != "$version" ]]; then
-        printf 'error: %s/foundry.toml pins solc %s, script/solc-linux-arm64.sh installs %s; update its version, build and sha256 from https://binaries.soliditylang.org/linux-arm64/list.json\n' \
-            "$project" "${pinned:-nothing}" "$version" >&2
-        exit 2
-    fi
-done
+pinned="$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "${repo_root}/foundry.toml")"
+if [[ "$pinned" != "$version" ]]; then
+    printf 'error: foundry.toml pins solc %s, script/solc-linux-arm64.sh installs %s; update its version, build and sha256 from https://binaries.soliditylang.org/linux-arm64/list.json\n' \
+        "${pinned:-nothing}" "$version" >&2
+    exit 2
+fi
 
 case "$(uname -s)/$(uname -m)" in
     Linux/aarch64) ;;

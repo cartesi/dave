@@ -11,19 +11,17 @@ fail() {
 }
 
 # A repository of its own: the script under test, a fetch that writes a
-# stand-in compiler instead of downloading, and both projects' pins.
+# stand-in compiler instead of downloading, and the project's pin.
 readonly repo="${fixture}/repo" bin="${fixture}/bin"
-mkdir -p "${repo}/script" "${repo}/prt/contracts" \
-    "${repo}/cartesi-rollups/contracts" "$bin"
+mkdir -p "${repo}/script" "$bin"
 cp "${script_dir}/../solc-linux-arm64.sh" "${repo}/script/"
 readonly solc="${repo}/script/solc-linux-arm64.sh"
 version="$(sed -n 's/^readonly version=//p' "$solc")"
 [ -n "$version" ] || fail "cannot read the script's pinned version"
 pin() {
-    printf 'solc_version = "%s"\n' "$2" >"${repo}/$1/foundry.toml"
+    printf 'solc_version = "%s"\n' "$1" >"${repo}/foundry.toml"
 }
-pin prt/contracts "$version"
-pin cartesi-rollups/contracts "$version"
+pin "$version"
 
 cat >"${repo}/script/fetch.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -113,7 +111,7 @@ fi
 : >"$FETCH_LOG"
 home="${fixture}/home-drift"
 mkdir -p "$home"
-pin cartesi-rollups/contracts 9.9.9
+pin 9.9.9
 for platform in "Linux x86_64" "Linux aarch64" "Darwin arm64"; do
     for action in install verify; do
         # shellcheck disable=SC2086
