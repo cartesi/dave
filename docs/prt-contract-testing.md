@@ -1,9 +1,9 @@
 # PRT contract testing
 
 This document describes how the Foundry dispute-game tests divide
-responsibility and how new tests should be designed. It covers
-`prt/contracts`; [`test-harness.md`](test-harness.md) separately owns the Lua
-and real-node end-to-end harness.
+responsibility and how new tests should be designed. Tests of a validator
+node or of a consensus contract against these contracts live with those
+consumers, not here.
 
 Exact campaign counts, hashes, mutation experiments, and release results are
 historical evidence in the
@@ -14,30 +14,28 @@ historical evidence in the
 Run from the repository root:
 
 ```bash
-just prt-contracts::test-disputes
-just test-prt-gas
-just prt-contracts::coverage
-just rollups-contracts::test
+just test-disputes
+just test-gas
+just coverage
 ```
 
 The state-transition suites and the leaf-proof gas witnesses require FFI, the
 emulator (its `cartesi-machine` executable and its `cartesi` Lua module) and
-the yield machine image (`just programs::build-programs`):
+the yield machine image (`just programs::build-yield`):
 
 ```bash
-just prt-contracts::test-stf
-just prt-contracts::test-stf-fuzzy
+just test-stf
+just test-stf-fuzzy
 ```
 
-`just prt-contracts::test-all` combines the dispute and state-transition gates.
-`just prt-contracts::test-gas` runs the Tournament-only witnesses and the
-leaf-proof witnesses. `just test-prt-gas` adds the consensus contracts'
-earlier leaf suite while they are in this repository, and CI runs it in the
-`prt-contracts` job.
+`just test-gas` runs the Tournament-only witnesses and the leaf-proof
+witnesses. `just test-all` combines the dispute, state-transition and gas
+gates, and `just check`, which CI runs, adds formatting, the Lua lint and the
+build tooling's own tests.
 The witnesses are one-sided: a pass means
 every allocation still covers its witnesses. Moving a constant has stricter
 toolchain and clean-tree requirements; follow
-[`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md). Ordinary Rollups contract tests and coverage
+[`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md). The dispute gate and coverage
 exclude the `*FfiTest` contracts deliberately.
 
 ## Directory ownership
@@ -48,7 +46,7 @@ exclude the `*FfiTest` contracts deliberately.
 | `test/accounting/` | Reserve algebra, exact refund formula, and callback behavior |
 | `test/characterization/` | Frozen historical three-level behavior |
 | `test/config/` | Canonical and generic parameter-table validation; factory wiring and clone identity |
-| `test/devnet/` | The test of `script/DevnetGeometryDeployment.s.sol`, the devnet-only deployment of the three-level test table CI and local tests run (the default `DEVNET_GEOMETRY`) |
+| `test/devnet/` | The test of `script/DevnetGeometryDeployment.s.sol`, the devnet-only deployment of the three-level test table, which a consumer runs to build its devnet |
 | `test/fixtures/` | Injected geometry, small trees, independent models, and test-only transitions |
 | `test/gas/` | Retained production refund witnesses |
 | `test/properties/` | Match parity, lifecycle, recursion, population, delay, and event-view agreement properties |
@@ -81,7 +79,6 @@ Each layer has one job:
 | Characterization | Historical observable behavior | The desired semantics of new code |
 | Compatibility and impact checks | Wire ABI and clone encoding; storage and bytecode drift | Correctness, or a promise that internal layout and deployment identity remain unchanged |
 | Gas witnesses | Production refund-seam work for a declared execution envelope | Receipt gas or unbounded proof classes |
-| Downstream integration | Rollups factory and staged-consensus composition | Real validator or Lua conformance |
 | Coverage mapping | Production locations that deserve investigation | Semantic assurance or branch completeness |
 
 Do not use a higher test count as a substitute for independent oracles and
@@ -220,8 +217,8 @@ Clock, Match, Tournament, or accounting properties.
 The suite uses one-, two-, and four-level fixtures to exercise generic
 structure. Historical Top/Middle/Bottom suites use a frozen test-owned provider
 under `test/characterization/`. None of these fixtures proves that an off-chain
-client uses a selected deployment table; that requires coordinated node and Lua
-conformance.
+client uses a selected deployment table; that is a client's own test, against
+the release it pins.
 
 ## Oracle independence
 
@@ -292,30 +289,13 @@ oracle.
 library to the installed emulator, so a pair of versions that do not
 describe the same machine fails by name.
 
-The Rust node's own witness bytes are pinned on its side by
-`node_witness_vectors_hold`
-(`cartesi-rollups/node/tests/engine_machine.rs`): window openings with and
-without an input, a second input's opening, a maximum-size input's opening, a
-plain ustep, a closing slot, and a rejected-input closing slot.
-`seam_witness_vectors_hold` (`engine/machine_stf.rs`) adds the node's bytes at
-the input budget's seams: accepted openings on the budget's last cycle, on a
-halted machine and at a saturated cycle counter, and a rejected closing on
-the budget's last cycle. `NodeWitnessesTest` (`cartesi-rollups/contracts`)
-replays each through `CartesiStateTransition`, with inputs rooted the way
-`DaveConsensus` roots them, and requires the node's post-state. Likewise
-`node_proof_vectors_hold` pins the node's commitment proofs (root joins under
-both tables, and a leaf agree-state opening and a leaf join at each table's
-leaf height) and an epoch's settlement validity proof; `NodeProofsTest` opens
-the former with the tournament's `Commitment` library and validates the latter
-as `DaveConsensus` stages it, requiring the reference CLI's outputs Merkle
-root.
 A nonempty DA payload paired with the provider's zero out-of-range root is
 rejected (`StateTransition.t.sol`): a position with no input carries no input
 bytes, which fixes the proof's length for the leaf refund.
-One PRT-side composition test carries a canonical input-opening vector through
+One composition test carries a canonical input-opening vector through
 the real leaf Tournament and `CartesiStateTransition` with a standalone
-`IDataProvider`. This pins the generic dispute seam without depending on
-DaveConsensus or creating another expected-root implementation.
+`IDataProvider`. This pins the generic dispute seam without a consensus
+contract and without another expected-root implementation.
 `test/TournamentStateTransitionExtremesFfi.t.sol` extends that seam to the capacity extremes: the epoch's
 last counter, the opening of the last input slot with and without an input, a
 position-zero divergence on the plain-step branch, a child's last position,
@@ -325,7 +305,7 @@ asserting the counter by exact calldata and the branch by the provider call.
 This is bounded cross-implementation evidence for the v0.23 adapter. It is not
 an exhaustive enumeration of every RV64 instruction, access-log shape, proof
 byte, or gas envelope; those lower-level instruction and log semantics remain
-owned by `machine/step` and the emulator.
+owned by solidity-step and the emulator.
 
 ## Fuzz and stateful reproducibility
 
@@ -356,9 +336,11 @@ as a correctness score.
 Within one deployment generation, the supported wire surface includes the
 Tournament function, event, and error ABI plus the immutable clone-argument
 encoding. An intentional wire-format break starts a new generation: deploy a
-fresh Tournament implementation, factory, and dependent Dave bundle; ship
-matching bindings, clients, and artifacts; and do not carry a live dispute or
-persisted event stream across the boundary.
+fresh Tournament implementation and factory, release them under a new tag,
+and name the break in the changelog. The consensus contracts and validator
+clients pin a release of this repository, so they cross to the new generation
+when they move that pin, and no live dispute or persisted event stream
+crosses with them.
 
 Storage layout and raw Match and Clock encoding are internal in the current
 non-upgradeable design. There is no supported state migration or raw-storage
@@ -372,7 +354,7 @@ rather than echoes of the observer views.
 Run:
 
 ```bash
-just prt-contracts::compatibility-hashes
+just compatibility-hashes
 ```
 
 The report separates wire compatibility from implementation and deployment
@@ -410,6 +392,6 @@ campaign's in reviews/2026-11-10-contracts-audit/REVIEW.md.
 
 Do not add fixed lifecycle traces or fuzz volume solely to improve headline
 counts. Current non-claims include a general recursive adversarial-arrival
-proof, node and Lua agreement with a future geometry, exhaustive
+proof, a validator client's agreement with any geometry, exhaustive
 state-transition instruction and access-log coverage, a universal leaf-proof
 gas ceiling, and semantic meaning for IR branch percentages.
