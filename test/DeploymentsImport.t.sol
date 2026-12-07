@@ -22,17 +22,18 @@ contract ImportHarness is BaseDeploymentScript {
 }
 
 /// @dev Modality "deployment", question 2: what a stale or planted file in
-/// `deployments/<chainid>` does to a release. Dave's script imports every
-/// TXT and JSON file of the PRT project and of the rollups dependency for the
-/// current chain, then loads `MultiLevelTournamentFactory` by name
-/// (cartesi-rollups/contracts/script/Deployment.s.sol:12-17).
+/// `deployments/<chainid>` does to a release. The consensus contracts'
+/// deployment script, a consumer of this project, imports every TXT and JSON
+/// file of this project for the current chain, then loads
+/// `MultiLevelTournamentFactory` by name.
 ///
 /// - Refuted: a planted file that names an imported contract with another
 ///   address cannot redirect silently; the duplicate fails the import.
 /// - Lead: a file under a new name is imported silently and re-published in
-///   the importing project's deployments; and when the PRT step does not run
-///   first (Dave's script alone), a stale or planted factory file is the one
-///   Dave wires. Both change only Dave's CREATE2 address, so the check that
+///   the importing project's deployments; and when this project's script
+///   does not run first (the consumer's script alone), a stale or planted
+///   factory file is the one the consumer wires. Both change only the
+///   consumer's CREATE2 address, so the check that
 ///   catches them is the comparison with the release asset, which the
 ///   missing deployment runbook (docs/plans/audit-readiness.md, item 4)
 ///   should carry.
