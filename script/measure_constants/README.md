@@ -1,10 +1,25 @@
 # Emulator constants benchmark
 
-This is the emulator-level harness for exploring PRT tournament geometry,
-and the one measurement method this repository keeps. The deployed table was
-derived with the sling node's measurement tool, which lives with the node;
-use this harness as a second method when changing the deployed geometry. Its
-recipes are the root justfile's `geometry` module.
+This is the process by which tournament constants are measured, written down
+as a program. From the leaf up, the harness times the emulator taking a state
+hash at each stride of a level, sets the level's height from how many hashes
+fit in the commitment budget, and adds a level above while those hashes slow
+the machine by more than the root is allowed; the root takes the span that
+remains. It is kept beside the table it explains
+(`src/arbitration-config/ArbitrationConstants.sol`): running it shows where
+such numbers come from better than prose does.
+
+The deployed table was not produced by it. That one was derived with the
+sling node's measurement tool, which prices the leaf on the node's own bulk
+collection path and lives in the sequencer repository (`sling/justfile`,
+recipe `measure-level-constants`); `docs/measurements/constants.md` is its
+record. Use this harness as a second method when changing the deployed
+geometry.
+
+Its recipes are the root justfile's `geometry` module. No CI job and no
+`check` recipe runs it, so it is only known to work as of its last run:
+2026-12-08, on emulator v0.23.0 (the fixture check on every workload, and one
+five-second sample of `nop`).
 
 The harness uses the checksum-pinned `test/programs/linux.bin` and
 `rootfs.ext2`. For every selected workload it starts stress-ng, waits until its
