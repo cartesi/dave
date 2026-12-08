@@ -13,11 +13,9 @@ import {TournamentInspector} from "test/fixtures/TournamentInspector.sol";
 
 import {TournamentDriver} from "test/fixtures/TournamentDriver.sol";
 
-/// @dev Lead, not a defect: a priced work regime the docs describe
-/// differently (dispute-game.md, Delay, work, and bracket shape):
-/// "only the claims that fit the join window meet [the correct survivor] one
-/// by one. Further claims pair with each other and reach the survivor through
-/// a bracket, adding matches logarithmically".
+/// @dev Not a defect: a priced work regime (dispute-game.md, "Delay, work,
+/// and bracket shape"; prt-delay-bound.md, "Post-closure staggered
+/// release").
 ///
 /// Trace (small two-level fixture, NON_LEAF root of height 2):
 /// - start: H and S0 join; S0 holds H for its whole clock (one fresh claim

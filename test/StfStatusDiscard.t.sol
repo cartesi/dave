@@ -17,7 +17,7 @@ import {CartesiStateTransition} from "src/state-transition/CartesiStateTransitio
 /// @dev STF-TODO-001 (docs/reviews/2026-07-21-prt-dispute-game/REVIEW.md):
 /// CartesiStateTransition discards UArchStep.step's status. Candidate: the
 /// discard lets a prover obtain, at some shape, a root other than the one the
-/// honest builder emits (computation-hash.md, ruler.rs step_until).
+/// honest builder emits (computation-hash.md, "The leaf sequence").
 ///
 /// Refutation pinned here without FFI, over a synthetic sparse state:
 /// - The status is a function of the uarch (cycle, halt) words before and
@@ -30,7 +30,8 @@ import {CartesiStateTransition} from "src/state-transition/CartesiStateTransitio
 ///   write, so they are identities at every shape; the closing shape then
 ///   resets, substituting the recorded root only on RX_REJECTED.
 /// - The adapter applies its shape's composition whatever the status, as
-///   the ruler does: ustep (identity when halted), then ureset at a closing.
+///   computation-hash.md ("The leaf sequence") defines it: ustep (identity
+///   when halted), then ureset at a closing.
 ///
 /// Sparse model: an absent node is bytes32(0) and a present node hashes its
 /// two children. The verifier recomputes paths only, so any such tree is a

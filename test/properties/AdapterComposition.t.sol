@@ -1160,7 +1160,7 @@ contract AdapterCompositionTest is TournamentDriver {
         pure
         returns (bool inputBoundary, bool bigStepBoundary)
     {
-        // Structure::decompose, as docs/computation-hash.md states it.
+        // The three fields, as docs/computation-hash.md states them.
         uint256 ucycle = m & ((uint256(1) << 20) - 1);
         uint256 bigCycle = (m >> 20) & ((uint256(1) << 48) - 1);
         inputBoundary = ucycle == 0 && bigCycle == 0;

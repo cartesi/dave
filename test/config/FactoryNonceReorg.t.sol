@@ -36,10 +36,10 @@ import {TournamentDriver} from "test/fixtures/TournamentDriver.sol";
 ///   succeeds as a plain value transfer, and the clone later created there
 ///   absorbs the bond without the commitment having joined.
 ///
-/// The Rust node joins only from finalized state (dimensioning.md, the
-/// commitment-budget paragraph; epoch-lifecycle.md, Hero loop), so it is not
-/// exposed. The price is a reorg, which is a chain event outside the
-/// censorship model, plus one clone deployment.
+/// A correct client joins only from finalized state (dispute-game.md,
+/// "Tournament roles and configuration"; dimensioning.md, "Tournament clock
+/// budgets"), so it is not exposed. The price is a reorg, which is a chain
+/// event outside the censorship model, plus one clone deployment.
 contract FactoryNonceReorgTest is TournamentDriver {
     using SmallFullTree for SmallFullTree.Data;
     using TournamentInspector for InspectableTournament;

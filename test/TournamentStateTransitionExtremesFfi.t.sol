@@ -122,7 +122,8 @@ library SparseTree {
 }
 
 /// Composes Tournament.winLeafMatch with the real CartesiStateTransition and
-/// real Lua proofs at the coordinate extremes of docs/computation-hash.md.
+/// proofs the emulator logs, at the coordinate extremes of
+/// docs/computation-hash.md.
 /// Fixtures are orphan leaf clones from the permissionless instantiateInner,
 /// in the canonical (height 38, even) and historical three-level (height 27,
 /// odd) leaf geometries, each sealed with the honest side as commitment one
