@@ -79,7 +79,6 @@ test-disputes:
 
 # validate every retained refund-gas witness against the configured allocations
 test-gas:
-    ./script/machine-image-fingerprint.sh verify yield
     forge test --match-path "test/gas/*" --ffi
 
 # reproduce every retained refund-gas measurement and its environment
@@ -107,13 +106,11 @@ coverage:
 
 # replay proofs the emulator logs through the state-transition adapter
 test-stf:
-    ./script/machine-image-fingerprint.sh verify yield
     forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \
       --no-match-test ".*Fuzzy" --ffi
 
 # the fuzz cases of the same suites
 test-stf-fuzzy:
-    ./script/machine-image-fingerprint.sh verify yield
     forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \
       --match-test ".*Fuzzy" --ffi
 
@@ -131,9 +128,8 @@ check-fmt:
 lint-lua:
     luacheck test/step script/measure_constants/measure.lua
 
-# focused tests for the build tooling shell code (receipts, checkers, prune)
+# focused tests for the build tooling shell code (the prune and the solc check)
 test-build-tooling:
-    ./script/tests/machine-image-fingerprint.sh
     ./script/tests/soldeer-prune.sh
     ./script/tests/solc-linux-arm64.sh
 

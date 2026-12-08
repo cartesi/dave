@@ -132,8 +132,11 @@ check_programs() {
         check "test/programs/${name} matches its pin" "just programs::download-deps" \
             test/programs/script/download-deps.sh check "$name"
     done
-    check "yield machine image" "just programs::build-yield" \
-        script/machine-image-fingerprint.sh verify yield
+    if [[ -d test/programs/yield/machine-image ]]; then
+        ok "yield machine image"
+    else
+        miss "yield machine image is not built" "just programs::build-yield"
+    fi
 }
 
 check_toolchain

@@ -1,8 +1,6 @@
-# remove the yield image and its receipt
+# remove the yield image
 clean:
-  rm -rf -- yield/machine-image yield/machine-image.fingerprint \
-    yield/machine-image.fingerprint.pending
-  rm -f -- yield/machine-image.fingerprint.tmp.*
+  rm -rf -- yield/machine-image
 
 # build the image the state-transition and gas suites run
 build-yield: clean

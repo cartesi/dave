@@ -112,12 +112,13 @@ known to be a release's only at the Foundry pinned here (`FOUNDRY_VERSION`);
 whether another version moves it has not been tried.
 "Deployment generations" says what follows for a live network.
 
-## Doctor and the image receipt
+## Doctor
 
 `just doctor` (`script/doctor.sh`) diagnoses a checkout without changing it:
 the tools on `PATH`, that `lua` loads the emulator's module, the emulator
 and Forge releases against CI's pins, the compiler on Linux arm64, the
-installed dependencies, the kernel and rootfs pins, and the yield image.
+installed dependencies, the kernel and rootfs pins, and that the yield image
+is built.
 The checkers it calls share one exit contract: `0` means healthy, `1` means
 a missing or stale setup artifact was diagnosed, and `2` means the checker
 could not decide. The doctor prints each missing artifact with the
@@ -126,17 +127,18 @@ and exits with the worst verdict. It calls the checkers directly rather than thr
 so it stays usable when Just itself is the suspected failure; only the Forge
 pin comparison asks Just, and it degrades to a warning.
 
-The yield image carries a receipt (`script/machine-image-fingerprint.sh`):
-a digest of the inputs that produced it (the producer script, the emulator's
-version and executable, the kernel and the rootfs) and its stored machine
-root. Every recipe that runs the emulator suites (`test-stf`, `test-stf-fuzzy`,
-`test-gas`) and the doctor verify it, so an image built by another
-emulator, or copied and damaged, is reported as stale with the command that
-rebuilds it. The receipt records inputs rather than pinning one root hash on
-purpose: a pinned root would refuse an image built by a new emulator
-release, which is how a new release is tried. The one place that does pin
-the root is the gas measurement (`script/measure-prt-gas.sh`), because an
-accepted calibration is a statement about one exact image.
+The yield image has no staleness check, and the doctor only looks for its
+directory. In the step suites that use it, each test takes both of its sides
+from the one image, the proof the emulator logs and the states it is checked
+against, so an image from another build changes which machine they run on,
+not whether the adapter agrees with the emulator. The gas witnesses measure
+proofs taken from the image, so theirs is a statement about the image at
+hand; the measurement that sets a constant (`script/measure-prt-gas.sh`)
+pins the image's root, because an accepted calibration is a statement about
+one exact image. What could make the image stale is narrow: its kernel and
+rootfs are pinned and the doctor checks them, and `just setup` and
+`just programs::build-yield` rebuild it from nothing. Rebuild it after an
+emulator bump or an edit to its build script.
 
 ## Deployment generations
 
