@@ -28,7 +28,8 @@ are its modules (`just programs::<recipe>`, `just geometry::<recipe>`).
    Linux arm64 as the only place to notice. It goes away with a Foundry
    whose installer reads the official Linux arm64 list.
 4. The Cartesi Machine emulator, as an installed release: its
-   `cartesi-machine` executable and its `cartesi` Lua module. It is a test
+   `cartesi-machine` and `cartesi-machine-stored-hash` executables and its
+   `cartesi` Lua module. It is a test
    tool only. The state-transition suites and the leaf-proof gas witnesses
    replay proofs the emulator logs (`test/step/`), so nothing here builds or
    links it, and no production source depends on it. CI installs the release
@@ -42,8 +43,9 @@ are its modules (`just programs::<recipe>`, `just geometry::<recipe>`).
    `setup` or `check`.
 
 Just is the public dependency graph: a recipe stays inline when it is a
-command or a short pipeline, and moves to a script under `script/` when it
-branches, loops, retries or checksums. The scripts download every pinned
+command or a short pipeline. Logic that branches, loops, retries or
+checksums goes to a script under `script/`, where it can be tested
+(`script/tests/`) and run without Just. The scripts download every pinned
 artifact through `script/fetch.sh`, which keeps a destination that already
 has the pin and otherwise fetches to a temporary path beside it, verifies
 the SHA-256, and renames it into place (CI's machine-package action installs
@@ -52,8 +54,8 @@ its own release package).
 ## Why the project is at the root
 
 Consumers take this repository as a Soldeer git dependency, pinned to a
-release tag. Two observations at the pinned Foundry (1.5.1) decide the
-layout:
+release tag. Two observations at the pinned Foundry (`FOUNDRY_VERSION` in the
+justfile, 1.5.1 when observed) decide the layout:
 
 - Soldeer clones a git dependency's repository root, and `forge soldeer
   install` has no option that names a project in a subdirectory.
@@ -84,13 +86,31 @@ then: `prt-contracts/` to the installed copy's `src/`, and the `step/` and
 OpenZeppelin prefixes of this project's `foundry.toml` to the directories
 under the installed copy's `dependencies/`.
 
-To deploy PRT's contracts with the compiler settings they were released
-with, a consumer runs the scripts from the installed copy
-(`forge script --root dependencies/cartesi-prt-contracts-<v> ...`). The
-creation bytecode is then the release's, byte for byte, which is what makes
-a CREATE2 address computed there equal the published one. Compiling PRT's
-sources under the consumer's own profile gives other bytecode and other
-addresses.
+To compile PRT's contracts under the profile they were released with, a
+consumer runs the scripts from the installed copy
+(`forge script --root dependencies/cartesi-prt-contracts-<v> ...`).
+Compiling PRT's sources under the consumer's own profile gives other
+bytecode and other addresses. Both scripts write each address as
+`deployments/<chain-id>/<contract>.txt` inside the installed copy:
+
+- `DeploymentScript` deploys the canonical table: the state transition,
+  `Tournament`, `CanonicalTournamentParametersProvider` and the factory.
+  With `--chain-id` alone and no RPC it computes a chain's four addresses.
+- `DevnetGeometryDeploymentScript` (`runThreeLevel`) deploys the three-level
+  test table, and only on a devnet. It writes the same names with
+  `TableTournamentParametersProvider` in place of the canonical provider.
+  On the devnet's chain id `MultiLevelTournamentFactory.txt` therefore
+  holds the factory of whichever script ran last, and the other script's
+  provider file stays beside it.
+
+`--root` alone does not make the bytecode a release's. A compiler option on
+the command line or in the environment overrides the profile and moves all
+four addresses with exit 0 (observed with `--evm-version cancun`,
+`FOUNDRY_EVM_VERSION=cancun` and `--optimizer-runs 201`). Foundry writes
+the compiler input that the metadata hash covers, so a computed address is
+known to be a release's only at the Foundry pinned here (`FOUNDRY_VERSION`);
+whether another version moves it has not been tried.
+"Deployment generations" says what follows for a live network.
 
 ## Doctor and the image receipt
 
@@ -100,15 +120,17 @@ and Forge releases against CI's pins, the compiler on Linux arm64, the
 installed dependencies, the kernel and rootfs pins, and the yield image.
 The checkers it calls share one exit contract: `0` means healthy, `1` means
 a missing or stale setup artifact was diagnosed, and `2` means the checker
-could not decide. The doctor reports each verdict with its fix and exits
-with the worst one. It calls the checkers directly rather than through Just,
+could not decide. The doctor prints each missing artifact with the
+command that fixes it, reports a checker that could not decide as an error,
+and exits with the worst verdict. It calls the checkers directly rather than through Just,
 so it stays usable when Just itself is the suspected failure; only the Forge
 pin comparison asks Just, and it degrades to a warning.
 
 The yield image carries a receipt (`script/machine-image-fingerprint.sh`):
 a digest of the inputs that produced it (the producer script, the emulator's
 version and executable, the kernel and the rootfs) and its stored machine
-root. `just test-gas` and the doctor verify it, so an image built by another
+root. Every recipe that runs the emulator suites (`test-stf`, `test-stf-fuzzy`,
+`test-gas`) and the doctor verify it, so an image built by another
 emulator, or copied and damaged, is reported as stale with the command that
 rebuilds it. The receipt records inputs rather than pinning one root hash on
 purpose: a pinned root would refuse an image built by a new emulator
@@ -126,23 +148,35 @@ changelog. Existing clones remain bound to their old implementation. No live
 dispute or persisted event stream may cross this boundary, so nothing here
 carries a dual decoder.
 
-The consensus contracts and the validator clients live in other
-repositories and pin a release of this one. A wire or semantic change here
-reaches them when they move that pin, and that move is their gate: they run
-their own suites against the new release. This repository cannot check them,
-and its tests are no evidence of their agreement. What it owes them is a
-changelog that says what moved: ABI, events, proof format, geometry, bonds
-and addresses.
+rollups-contracts pins a release of this repository, and a validator client
+pins a rollups-contracts release, so a wire or semantic change reaches each
+when its pin moves; `AGENTS.md` ("Consumers") says what they are owed, and
+its guardrails say why storage layout and bytecode are not part of the wire
+contract.
 
-Storage layout is internal while the contracts have no upgrade or state
-migration path and no supported raw-storage client. Test-only probes follow
-intentional layout changes. Storage and bytecode hashes
-(`just compatibility-hashes`) report implementation and deployment impact
-rather than promising equality. Every address is CREATE2 over initcode that
+Every address is CREATE2 over initcode that
 includes the compiler's metadata hash, so any byte change in a deployed
 contract's sources, a comment included, moves its address and every address
 built from it; the release's deployment-address assets are regenerated with
-it.
+it. A redeployment that breaks no wire format, such as a provider
+registered at a new block time, is not a new generation, and moves the
+factory's address all the same.
+
+Deploying PRT on a live network is this repository's act: from a checkout
+of the release, through the per-chain wrappers of `script/deploy.sh`, with
+no compiler option. A consumer is expected to bind to that deployment, and
+so relies on it having happened, rather than broadcast PRT from its own
+build. The reason is the paragraph above read from the consumer's side: a
+build that drifted (an option, an environment variable, another toolchain)
+computes four other addresses, and broadcasting it deploys a second PRT
+there without an error. A consumer that only computes the addresses can
+check itself, since code at a CREATE2 address means that exact initcode was
+deployed: either its build agrees with what is on the chain, or it finds no
+code. What it cannot check is that those bytes are a release's. That link
+is the address verification against the release asset, which the deployment
+runbook owes (todo.md). This reopens if a consumer must deploy PRT on a
+chain this repository does not serve: it then needs the published addresses
+to compare with before it broadcasts.
 
 ## Emulator and step versions
 
@@ -152,8 +186,10 @@ describe the same machine. The pins that name a machine generation here:
 - the step dependency in `foundry.toml` and `soldeer.lock`, and the
   versioned directory name in the remappings;
 - CI's emulator package and its digest
-  (`.github/actions/cartesi-machine`), which the doctor reads;
-- the kernel and rootfs pins (`test/programs/script/download-deps.sh`);
+  (`.github/actions/cartesi-machine`); the doctor reads its version;
+- the kernel and rootfs pins (`test/programs/script/download-deps.sh`),
+  which an emulator bump need not move, but which feed the image root the
+  gas measurement pins;
 - the `CM_MARCHID` literal in `test/StateTransition.t.sol`;
 - the yield image's root hash and the dependency digest in
   `script/measure-prt-gas.sh`; and
@@ -167,7 +203,8 @@ the same machine fails by name before any proof is replayed.
 
 Development may pin unreleased upstream commits; a release pins a tagged
 solidity-step. Upstream is at arm's length: nothing here waits for an
-upstream release, and the asks stand in [todo.md](todo.md). Upstream PR #390
+upstream release, and the asks stand in [todo.md](todo.md). The emulator's
+pull request 390 (cartesi/machine-emulator)
 changes the pristine uarch hash and the proof format, so every machine state
 hash moves: adopting it is not a pin bump but a new deployment generation,
 which every consumer crosses together with its emulator.
@@ -189,23 +226,15 @@ doctor lists. Two things to know either way:
   both are installed) fails inside a test, far from the cause; the doctor
   checks that `lua` loads the module.
 
-## Shell and tooling traps
+## Tooling traps
 
-Collected from real incidents; agents especially, read before debugging the
-environment:
+Collected from real incidents in this tree:
 
-- `direnv exec` resolves its command argument itself: a nonexistent path
-  reports "not found on PATH" even when given absolutely. Check that the
-  file exists before suspecting the environment.
 - Pipelines swallow exit codes: `forge test ... | grep ... | head` reports
-  the last command's status, not Forge's. Use `just logged <file> <cmd...>`,
-  which writes the full output to the file and reports the true exit code.
+  the last command's status, not Forge's. Use `just logged <file> <cmd...>`.
 - `cartesi-machine --store=DIR` does not create DIR's parent directory.
-- Background shells inherit the foreground shell's current directory; cd
-  explicitly in anything that may run from elsewhere.
-- Piped `tail` buffers until process exit; do not wait on it for live
-  progress.
-- macOS ships bash 3.2, where `set -u` fails on an empty array.
+- macOS ships bash 3.2, where `set -u` fails on an empty array; the scripts
+  under `script/` run there.
 - `forge script` resolves a script path against the working directory, not
   `--root`. Name the script's contract instead, as `script/deploy.sh` does.
 
@@ -213,11 +242,10 @@ environment:
 
 `just check` is the pre-commit gate and the whole of it: the Solidity format
 check, luacheck over the proof wrappers and the benchmark's script, the
-build tooling's own tests, and every suite (disputes, state transition,
-structured fuzz, gas witnesses). The state-transition and gas suites need
-the emulator and the yield image, which `just setup` prepares. Every failed
-doctor check prints the command that fixes it; run `just doctor` before
-debugging a mysterious failure, especially in a fresh worktree.
+build tooling's own tests, and every suite (disputes, state transition and
+its fuzz cases, gas witnesses). The state-transition and gas suites need
+the emulator and the yield image, which `just setup` prepares. Run `just doctor`
+before debugging a mysterious failure, especially in a fresh worktree.
 
 ## CI
 
@@ -225,9 +253,11 @@ The workflow (`.github/workflows/build.yml`) has one test job,
 `prt-contracts`, which installs the tools and the emulator release and runs
 `just setup` and then `just check`, the local gate, so the two cannot
 drift. `release-contracts` builds `src/` alone and simulates the deployment
-on every registered chain, through the same per-chain scripts an operator
-runs, so those scripts stay the only chain lists; it runs on every push and
-pull request, which lets a change's addresses be compared before a release.
+on every registered public chain (not the devnet), through the same
+per-chain scripts an operator runs, so those scripts stay the only chain
+lists; it runs on every workflow run (pull requests, pushes to `main` and
+`next/*`, and tags), which lets a change's addresses be compared before a
+release.
 On a tag, `publish-contracts` uploads its three archives to the release:
 the contract artifacts, the deployment addresses for Ethereum and Sepolia,
 and those for the experimental chains.
