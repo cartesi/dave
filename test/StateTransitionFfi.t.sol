@@ -358,6 +358,7 @@ contract StateTransitionFfiTest is StepProofs {
 
     // SendCmioResponse never reads the halt flag either: a template preset
     // halted with an RX_ACCEPTED yield pending still takes the next input.
+    // The CLI does not deliver here; see the comment on the terminal vectors.
     function testTransitionAcceptedYieldOnHaltedMachineTakesInput() public {
         (uint256 counter, bytes32 before, bytes32 fed, bytes memory proof) =
             constructedProof("halted-accepted-opening");
@@ -390,6 +391,16 @@ contract StateTransitionFfiTest is StepProofs {
         );
     }
 
+    // The five openings below, and
+    // testTransitionAcceptedYieldOnHaltedMachineTakesInput above, are not
+    // checks against the emulator's CLI. Which logs their position takes is
+    // decided by test/step/constructed_proofs.lua; the emulator's module is
+    // the oracle only for what each log holds and for the state after. At an
+    // input's first position on a machine that has ended the CLI logs no
+    // delivery, which the adapter requires, so these six pin the adapter's
+    // rule and cannot fail because the adapter and the CLI disagree. The
+    // question is recorded in docs/todo.md ("Upstream") and
+    // docs/prt-contract-testing.md ("State-transition boundary").
     function testTransitionHaltWithZeroExitOpening() public {
         assertTerminalVector("terminal-halt-zero-opening", 0, 1);
     }
