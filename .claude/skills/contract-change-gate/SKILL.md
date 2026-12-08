@@ -28,13 +28,15 @@ After editing, before declaring done:
    and an independent oracle; gas-affecting changes need the
    gas-calibration skill; geometry changes need the whole-table validator.
 4. If the ABI, events, errors, or clone-argument encoding changed, stop and
-   confirm the task explicitly authorizes a new deployment generation;
-   regenerate the deployment artifacts. If storage or raw Match or Clock
+   confirm the task explicitly authorizes a new deployment generation; the
+   release job's deployment-address archive then shows which addresses
+   moved. If storage or raw Match or Clock
    encodings changed, inspect the impact and update white-box probes without
    treating the old representation as a wire-compatibility promise.
-5. Consumers are not checked here. The consensus contracts and the validator
-   clients pin a release of this repository, and their move to the next one
-   is where their agreement is tested. A change to a state-transition rule,
+5. Consumers are not checked here. The consensus contracts pin a release of
+   this repository, the validator clients pin a release of the consensus
+   contracts, and each one's move to the next is where its agreement is
+   tested. A change to a state-transition rule,
    the commitment geometry, a proof format, an interface or a deployed
    address goes in `CHANGELOG.md`, so that move is an informed one. Do not
    claim a consumer's agreement from this repository's tests.
