@@ -43,9 +43,10 @@ docs/papers/         The original PRT and Dave papers: background, not the
 ## Consumers
 
 Nothing in this repository creates a tournament for an application or plays
-one. The consensus contracts that do the first (`DaveConsensus`, in
-rollups-contracts) and the validator clients that do the second (the sling
-node) live in other repositories and pin a release of this one.
+one. The consensus contracts that do the first (`DaveConsensus`) live in
+rollups-contracts, which pins a release of this repository. The validator
+clients that do the second (the sling node, in the sequencer repository) pin
+a rollups-contracts release and reach this repository's release through it.
 
 - Their move to the next release is where their agreement is tested: they run
   their own suites against it. This repository cannot check them. Do not claim
@@ -53,6 +54,13 @@ node) live in other repositories and pin a release of this one.
 - What this repository owes them is a `CHANGELOG.md` that says what moved: a
   state-transition rule, the commitment geometry, a proof format, an
   interface, an event, a bond, a deployed address.
+- Three files of `test/fixtures/` are owed to them as an interface is,
+  because the consensus contracts' tests import them (as of 2026-12):
+  `ReferenceProvider.sol` for `LeafProofEnvelope`, whose two numbers the
+  security statement cites (`docs/dispute-game.md`),
+  `TableTournamentParametersProvider.sol`, and `TournamentInspector.sol`. A
+  change to one is a changelog entry, and whatever a release ships keeps
+  `test/fixtures/`.
 - The documents here state what the contracts define and what they assume of
   a correct participant and of the application. How a client meets those
   assumptions is the client's document. A document here does not depend on a
@@ -93,9 +101,9 @@ Distinguish the property affected by a change:
   refunds, and callback isolation. A posted bond is not by itself a proof of a
   delay or cost bound.
 
-Ethereum is the supported timing and fee environment. Other registered chains
-remain experimental until their `block.number`, fee, and upgrade assumptions
-are validated.
+Ethereum, as Mainnet and Sepolia, is the supported timing and fee
+environment. The six other registered public chains remain experimental until
+their `block.number`, fee, and upgrade assumptions are validated.
 
 Instruction semantics are owned by solidity-step, a pinned dependency. The
 adapter (`src/state-transition/`) and its composition with `Tournament` are
@@ -158,8 +166,9 @@ Top/Middle/Bottom contracts.
   refill over the carried remainder is at most `commitmentBudget + 2 *
   responseBudget`, which pays back the build, the join, and the propagation;
   without it, repeated delegations drain a correct commitment. Every row serves
-  the same budgets, and the root allowance holds the root join's inclusion plus
-  one refill per inner level (`ClockBudgets`).
+  the same budgets, and the root allowance holds the censorship budget, two
+  response budgets (the root join and the in-flight reserve), and one refill
+  per inner level (`ClockBudgets.maxAllowance`).
 - One shared timeout classification drives the capability view and both
   timeout mutations. Leaf proofs are valid only while that classification is
   `NONE`; once a timeout begins, callers must use the selected timeout verb.
@@ -231,11 +240,11 @@ The `contract-change-gate` skill is the mechanical checklist around these.
 ## Build and test
 
 Requires git, just, Foundry, jq, curl, sha256sum, Lua 5.4 with luacheck, and
-an installed Cartesi Machine emulator (the `cartesi-machine` executable and
-its `cartesi` Lua module). See `README.md` and `docs/build-system.md`.
+an installed Cartesi Machine emulator (the `cartesi-machine` and
+`cartesi-machine-stored-hash` executables and its `cartesi` Lua module). See `README.md` and `docs/build-system.md`.
 
 ```bash
-just doctor           # diagnose readiness; every problem prints its fix
+just doctor           # diagnose readiness; a missing piece prints its fix
 just setup            # compiler, dependencies, and the yield image
 just check            # THE pre-commit gate, and what CI runs
 just test-disputes    # every suite that needs no emulator
