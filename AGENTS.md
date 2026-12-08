@@ -54,6 +54,10 @@ a rollups-contracts release and reach this repository's release through it.
 - What this repository owes them is a `CHANGELOG.md` that says what moved: a
   state-transition rule, the commitment geometry, a proof format, an
   interface, an event, a bond, a deployed address.
+- A change that needs them to change with it lands here first, and reaches
+  them through a revision pin while it is a draft and a pre-release tag once
+  it has merged. `docs/build-system.md` ("A change that crosses the pin")
+  gives the order and what it costs.
 - Three files of `test/fixtures/` are owed to them as an interface is,
   because the consensus contracts' tests import them (as of 2026-12):
   `ReferenceProvider.sol` for `LeafProofEnvelope`, whose two numbers the

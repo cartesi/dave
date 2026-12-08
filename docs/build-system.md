@@ -180,6 +180,31 @@ runbook owes (todo.md). This reopens if a consumer must deploy PRT on a
 chain this repository does not serve: it then needs the published addresses
 to compare with before it broadcasts.
 
+## A change that crosses the pin
+
+A change that needs a consumer to change with it cannot land as one change:
+the consumers are other repositories, behind their pins. It lands here
+first, then in rollups-contracts, then in a validator client, and two steps
+let the next repository start before the one above it has released:
+
+- Before any tag, a consumer can pin this repository by git revision: the
+  `[dependencies]` line of "Why the project is at the root" with
+  `rev = "<commit>"` in place of the tag (observed to install, build and
+  deploy at the pinned Foundry, with a local clone as the git source). This
+  is how a change is tried against the consensus contracts while it is
+  still a pull request here. The repository merges by rebase, which
+  rewrites the commit, so a revision pin is for a draft and not for a
+  consumer's release.
+- Once the change has merged, a pre-release tag here is what a consumer
+  pins to release on it. The workflow runs on every `v*` tag and, after
+  the test job passes, uploads the archives to the GitHub release of that
+  tag. It does not create the release: one must exist for the tag by then.
+
+The price is the order itself. A change that crosses the contracts and a
+validator client is a pull request in each of three repositories, with a
+tag here and a rollups-contracts release before the client can compile
+against it.
+
 ## Emulator and step versions
 
 solidity-step is generated from one emulator release, and the two must
