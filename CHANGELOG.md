@@ -84,6 +84,10 @@ here.
 - An installed emulator release is a requirement, in place of the emulator
   submodule, the Rust toolchain and the machine bindings. `just setup` and
   then `just check` is the whole gate, and CI runs those two recipes.
+- `BaseDeploymentScript` only writes address files now. Its
+  `_importDeployments` and `_loadDeployment` left with their one caller, the
+  consensus contracts' deployment script; a script that needs these addresses
+  reads `deployments/<chain-id>/<contract>.txt` with its own code.
 - The recipes are the root justfile's: `just test-disputes`, `test-stf`,
   `test-stf-fuzzy`, `test-gas`, `measure-gas`, `compatibility-hashes`, where
   they were `prt-contracts::` module recipes or carried a `prt` in their

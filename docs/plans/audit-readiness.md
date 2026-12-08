@@ -117,9 +117,12 @@ Each is a script, test, CI or docs change; all can land before the freeze.
    devnet's `C = 0` set included, can be replayed at its published address
    on another chain, and only the per-chain release asset authenticates a
    factory, so verify the provider's budgets against the chain's
-   registration, not only the address; and the deployments import fails
-   closed on a planted duplicate name but silently imports stale extra
-   names, so deploy from a clean checkout. A third, measured 2026-12: a
+   registration, not only the address; and nothing checks
+   `deployments/<chain id>` for a file an earlier run left: the script
+   writes the names it deploys and leaves the rest, and whoever copies the
+   directory takes all of it (the campaign showed it through a function that
+   imported another project's files, removed since with its one caller), so
+   deploy from a clean checkout. A third, measured 2026-12: a
    compiler option on the command line or in the environment moves every
    address with exit 0 (build-system.md, "Why the project is at the root"),
    so the runbook deploys with none and checks the addresses before it

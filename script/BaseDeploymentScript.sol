@@ -6,18 +6,17 @@ pragma solidity ^0.8.8;
 import {Create2} from "@openzeppelin-contracts-5.5.0/utils/Create2.sol";
 
 import {Script} from "forge-std-1.9.6/src/Script.sol";
-import {Vm} from "forge-std-1.9.6/src/Vm.sol";
 
 /// @notice A base contract for deployment scripts.
 /// @dev Deployments are serialized to files named after the contract and
-/// stored in chain-specific directories per project. Every deployment is
-/// written in two formats: a plaintext (TXT) file containing only the
-/// address, and a JSON file containing the address and the contract name.
-/// The TXT format is the canonical one, and the only one read back by
-/// `_loadDeployment`. The JSON format is deprecated and kept only so that
-/// clients still reading it can migrate at their own pace; it will be
-/// removed once they have. They can be stored (requires read-write fs
-/// permission) and loaded from other projects (requires read fs permission).
+/// stored in a chain-specific directory of the project (requires read-write
+/// fs permission). Every deployment is written in two formats: a plaintext
+/// (TXT) file containing only the address, and a JSON file containing the
+/// address and the contract name. The TXT format is the canonical one. The
+/// JSON format is deprecated and kept only so that clients still reading it
+/// can migrate at their own pace; it will be removed once they have. Nothing
+/// here reads the files back: a project that consumes them reads them with
+/// its own code.
 abstract contract BaseDeploymentScript is Script {
     /// @notice The extension of plaintext deployment files.
     string constant TXT_EXTENSION = ".txt";
@@ -136,86 +135,6 @@ abstract contract BaseDeploymentScript is Script {
         );
     }
 
-    /// @notice Load a deployment from a project.
-    /// @param projectRoot The project root path
-    /// @param contractName The contract name
-    /// @return deployment The deployment address
-    /// @dev Reads the TXT file. The JSON file is deprecated and, even
-    /// though it is still written, it is no longer read back.
-    function _loadDeployment(
-        string memory projectRoot,
-        string memory contractName
-    ) internal view returns (address deployment) {
-        string memory dir = _getCurrentChainDeploymentsDir(projectRoot);
-        return _readTxtDeployment(
-            _getDeploymentFilePath(dir, contractName, TXT_EXTENSION)
-        );
-    }
-
-    /// @notice Read a deployment address from a TXT file.
-    /// @param path The TXT file path
-    /// @return deployment The deployment address
-    /// @dev The file is expected to hold the address and nothing else,
-    /// with no trailing newline, as written by `_writeTxtDeployment`.
-    function _readTxtDeployment(string memory path)
-        private
-        view
-        returns (address deployment)
-    {
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        return vmSafe.parseAddress(vmSafe.readFile(path));
-    }
-
-    /// @notice Read a deployment address from a JSON file.
-    /// @param path The JSON file path
-    /// @return contractName The contract name
-    /// @return deployment The deployment address
-    /// @dev Deprecated. See the contract-level documentation.
-    function _readJsonDeployment(string memory path)
-        private
-        view
-        returns (string memory contractName, address deployment)
-    {
-        /// forge-lint: disable-next-line(unsafe-cheatcode)
-        string memory json = vmSafe.readFile(path);
-        contractName = vmSafe.parseJsonString(json, ".contractName");
-        deployment = vmSafe.parseJsonAddress(json, ".address");
-    }
-
-    /// @notice Import all deployments from a project.
-    /// @param projectRoot The project root path
-    /// @dev The traversal of the deployments directory is shallow (maxDepth = 1).
-    /// Symbolic links are not followed to avoid unbounded recursion.
-    /// Both TXT and JSON files are imported, since a project may have
-    /// migrated to the TXT format already, or may not have yet. A contract
-    /// deployed in both formats is therefore imported twice; the second
-    /// import is a no-op if both files agree, and raises a
-    /// `ContractNameConflict` error if they do not. Files with any other
-    /// extension are not deployment artifacts, and are skipped.
-    function _importDeployments(string memory projectRoot) internal {
-        string memory dir = _getCurrentChainDeploymentsDir(projectRoot);
-        Vm.DirEntry[] memory dirEntries = vm.readDir(dir, 1, false);
-        for (uint256 i; i < dirEntries.length; ++i) {
-            Vm.DirEntry memory dirEntry = dirEntries[i];
-            if (!vm.isFile(dirEntry.path)) {
-                continue;
-            }
-            if (_hasSuffix(dirEntry.path, TXT_EXTENSION)) {
-                // A TXT file holds no contract name,
-                // so it is taken from the file name instead.
-                string memory contractName =
-                    _getContractNameFromFilePath(dirEntry.path, TXT_EXTENSION);
-                _storeDeployment(
-                    contractName, _readTxtDeployment(dirEntry.path)
-                );
-            } else if (_hasSuffix(dirEntry.path, JSON_EXTENSION)) {
-                (string memory contractName, address deployment) =
-                    _readJsonDeployment(dirEntry.path);
-                _storeDeployment(contractName, deployment);
-            }
-        }
-    }
-
     /// @notice Get the deployment directory of a project given the current chain.
     /// @param projectRoot The project root path
     /// @return dir The project's deployments directory for the current chain
@@ -241,62 +160,6 @@ abstract contract BaseDeploymentScript is Script {
         string memory extension
     ) internal pure returns (string memory path) {
         path = string.concat(dir, "/", contractName, extension);
-    }
-
-    /// @notice Get the contract name a deployment file is named after.
-    /// @param path The deployment file path
-    /// @param extension The file extension, including the leading dot
-    /// @return contractName The contract name
-    /// @dev Assumes `path` ends with `extension` (see `_hasSuffix`).
-    /// The result is not validated here: `_storeDeployment` rejects it
-    /// through `_isContractNameValid` if the file was named arbitrarily.
-    function _getContractNameFromFilePath(
-        string memory path,
-        string memory extension
-    ) internal pure returns (string memory contractName) {
-        bytes memory pathBytes = bytes(path);
-        uint256 end = pathBytes.length - bytes(extension).length;
-
-        // The name starts right after the last path separator, if any.
-        uint256 start;
-        for (uint256 i = end; i > 0; --i) {
-            if (pathBytes[i - 1] == "/") {
-                start = i;
-                break;
-            }
-        }
-
-        bytes memory nameBytes = new bytes(end - start);
-        for (uint256 i; i < nameBytes.length; ++i) {
-            nameBytes[i] = pathBytes[start + i];
-        }
-        contractName = string(nameBytes);
-    }
-
-    /// @notice Check whether a string ends with a given suffix.
-    /// @param str The string
-    /// @param suffix The suffix
-    /// @return True if `str` ends with `suffix`, false otherwise
-    function _hasSuffix(string memory str, string memory suffix)
-        internal
-        pure
-        returns (bool)
-    {
-        bytes memory strBytes = bytes(str);
-        bytes memory suffixBytes = bytes(suffix);
-
-        if (strBytes.length < suffixBytes.length) {
-            return false;
-        }
-
-        uint256 offset = strBytes.length - suffixBytes.length;
-        for (uint256 i; i < suffixBytes.length; ++i) {
-            if (strBytes[offset + i] != suffixBytes[i]) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// @notice Checks if a contract name is valid according to Solidity naming rules
