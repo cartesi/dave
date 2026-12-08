@@ -10,8 +10,9 @@ holds its dispute game, Permissionless Refereed Tournaments (PRT):
 * the documents that specify the implemented game and argue its constants.
 
 The consensus contracts that start a tournament for an application, and the
-validator node that plays one, are separate projects. Each pins a release of
-this repository.
+validator node that plays one, are separate projects. The consensus
+contracts (rollups-contracts) pin a release of this repository; the node
+pins a rollups-contracts release and gets this repository's through it.
 
 ---
 
@@ -99,20 +100,15 @@ current specifications or third-party assurance.
 ### Using the contracts
 
 A Foundry project takes this repository as a Soldeer git dependency, pinned
-to a release tag:
-
-```toml
-[soldeer]
-recursive_deps = true
-
-[dependencies]
-cartesi-prt-contracts = { version = "<v>", git = "https://github.com/cartesi/dave.git", tag = "<tag>" }
-```
-
-The [build system document](docs/build-system.md#why-the-project-is-at-the-root)
-has the remappings a consumer writes and how to deploy with the bytecode a
-release was built with. Each release publishes its contract artifacts and its
-deployment addresses as assets; [CHANGELOG.md](CHANGELOG.md) says what moved.
+to a release tag. The [build system document](docs/build-system.md#why-the-project-is-at-the-root)
+has what a consumer writes, the remappings included, and how it computes a
+release's addresses. On a live network the contracts are deployed from a
+release of this repository (`script/deploy.sh` through its per-chain
+wrappers), and a consumer is expected to bind to that deployment, not to
+broadcast its own build; the same document says why ("Deployment
+generations"). Each release publishes its contract artifacts and its
+deployment addresses as assets; [CHANGELOG.md](CHANGELOG.md) says what
+moved.
 
 
 ---
@@ -124,17 +120,19 @@ deployment addresses as assets; [CHANGELOG.md](CHANGELOG.md) says what moved.
 - git, just, curl, sha256sum, and jq
 - [Foundry](https://github.com/foundry-rs/foundry)
 - The [Cartesi Machine](https://github.com/cartesi/machine-emulator) emulator,
-  installed: its `cartesi-machine` executable and its `cartesi` Lua module.
+  installed: its `cartesi-machine` and `cartesi-machine-stored-hash`
+  executables and its `cartesi` Lua module.
   It is a test tool here; the suites replay the proofs it logs
 - Lua 5.4 and luacheck
-- A C compiler and GNU make, only for the geometry benchmark
+- A C compiler (invoked as `gcc`), GNU make, pkg-config, and a `lua5.4`
+  executable, only for the geometry benchmark
   ([measure_constants/](measure_constants/README.md))
 
 **Setup:**
 
 ```bash
 just setup    # compiler, Solidity dependencies, and the yield machine image
-just doctor   # diagnose a checkout; every problem prints its fixing command
+just doctor   # diagnose a checkout; every missing piece prints its fix
 ```
 
 **Checks:**
