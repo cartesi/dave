@@ -116,17 +116,18 @@ contract DeploymentScript is BaseDeploymentScript {
     }
 
     /// @notice Register configured deployment targets.
-    /// @dev Registration is not support: Ethereum is the supported target and
-    /// every other entry is experimental (docs/dispute-game.md, Clock model).
+    /// @dev Registration is not support: Ethereum Mainnet and Sepolia are the
+    /// supported targets, the devnet is for local tests, and the six other
+    /// entries are experimental (docs/dispute-game.md, Clock model).
     /// Coordinate: an entry's block time is the interval of what
     /// `block.number` counts, which on OP Stack chains is the L2 block and on
     /// Arbitrum chains the parent chain's block, so Arbitrum One and Sepolia
-    /// take Ethereum's and Sepolia's 12 s (and their addresses); the node does
-    /// not start there. Base's L2 block is 200 ms since its Denim upgrade,
-    /// 2 s before: an entry is a fact about its chain, to check again when
-    /// the chain upgrades. Fee: refunds price execution gas only (a `gasleft`
-    /// delta plus intrinsic and calldata units, at a capped gas price), so an
-    /// L2's parent-chain data fee is not refunded.
+    /// take Ethereum's and Sepolia's 12 s (and their addresses). Base's L2
+    /// block is 200 ms since its Denim upgrade, 2 s before: an entry is a
+    /// fact about its chain, to check again when the chain upgrades. Fee:
+    /// refunds price execution gas only (a `gasleft` delta plus intrinsic
+    /// and calldata units, at a capped gas price), so an L2's parent-chain
+    /// data fee is not refunded.
     /// A devnet has no block time of its own: whoever runs it picks the
     /// cadence, and local chains mine about a block per second or on demand.
     /// So devnets are modeled at 1 s. Under a slower model every block budget

@@ -4,8 +4,8 @@ set -euo pipefail
 
 cd "${BASH_SOURCE%/*}/.."
 
-# Ethereum Sepolia, the one supported testnet. The other registered chains are
-# in deploy-experimental.sh (docs/dispute-game.md, Clock model).
+# Ethereum Sepolia, the one supported testnet. The experimental chains are in
+# deploy-experimental.sh (docs/dispute-game.md, Clock model).
 #
 # --skip-simulation takes each gas limit from the chain's eth_estimateGas, not
 # from Forge's local simulation. That simulation runs the pinned evm_version
