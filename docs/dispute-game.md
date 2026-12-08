@@ -41,8 +41,13 @@ Safety requires:
   nobody proves is decided by the clocks, and a Sybil that joined the child
   first holds the longer one, so an inadmissible proof is a safety failure,
   not a gas matter. The only proof whose size an adversary controls embeds a
-  whole input; the InputBox's 64 KiB input cap bounds it, and the leaf gas
-  fixture fails if that cap grows (Bonds and refunds, admission headroom).
+  whole input. The leaf-proof envelope assumes inputs of at most 64 KiB
+  (`LeafProofEnvelope.INPUT_BYTES`, `test/fixtures/ReferenceProvider.sol`).
+  The project that owns the provider is expected to admit no larger input
+  and to keep the test that fails if its inputs outgrow the envelope
+  (runbooks/prt-refund-gas-calibration.md, "Leaf proofs and the data
+  provider"). The consensus contracts state theirs in rollups-contracts
+  (`docs/dave-consensus.md`, "What else a change must keep true").
 - Commitment hashes and Merkle proofs have their assumed collision and
   preimage resistance.
 - The configured state-transition contract and data provider implement the
@@ -145,25 +150,22 @@ two-level `log2step = [38, 0]`, `height = [54, 38]`. The devnet deployment
 devnets with, serves the three-level test table `log2step = [44, 27, 0]`,
 `height = [48, 17, 27]` instead. Generic and historical Solidity tests inject
 their own geometry. A client is expected to compile in no table either, and
-to discover, validate, and pin whatever table the factory serves, as the
-sling validator node does.
+to discover, validate, and pin whatever table the factory serves.
 The factory selects the immutable tournament kind from
 the configured row; runtime leaf behavior does not infer the kind again from
 the stride or height.
 
 A test-only table validator
 ([`TournamentParameterTableValidator.sol`](../test/fixtures/TournamentParameterTableValidator.sol))
-makes the shape rules executable: every row must
-declare the same positive level count, heights must be positive, shifts and row
-extents must fit the 256-bit coordinate space, adjacent rows must tile, the root
-must span the expected coordinate width, and the leaf stride must be zero. It
-also rejects a zero root allowance while deliberately accepting a zero response
-budget. This is deployment evidence, not runtime validation. In particular, a
-well-formed Solidity table does not prove that an off-chain node constructs the
-same commitments. That evidence is the node's and is kept with the node: at
-the canonical strides, its roots against the emulator's release CLI, and its
-height-54 root and height-38 leaf proofs opened by this repository's
-`Commitment` library.
+makes the shape and budget rules executable: the rows declare one level
+count and tile the expected coordinate width down to a zero leaf stride,
+every row serves the same response and commitment budgets (each parent
+refills a returning winner from its own row), and the root allowance holds
+at least the root join, the in-flight reserve, and one refill per inner
+level. It accepts a zero response budget. This is deployment evidence, not
+runtime validation. In particular, a well-formed Solidity table does not
+prove that an off-chain client constructs the same commitments; that
+evidence is each client's and is kept with the client.
 
 The generic recursion path is also exercised with a strict test-owned
 four-level table
@@ -179,15 +181,16 @@ created directly through the factory is an orphan: it is not authoritative for
 any parent. A parent accepts only a child recorded in its own
 `matchIdFromInnerTournaments` mapping when that parent sealed a match.
 
-`instantiateInner` checks none of its arguments, so an orphan may look like
-anything. Level zero gives a root-kind clone with a nonzero nested dispute
+`instantiateInner` validates none of its arguments (a level outside the
+table reverts only because the canonical provider's lookup does), so an
+orphan may look like anything within the table. Level zero gives a root-kind clone with a nonzero nested dispute
 and no `TournamentCreated`. An allowance no parent would pass gives a clone
 that never closes, and a bond joined there is never recovered; combined with
 the factory's nonce-derived addresses, a reorg can put such a clone at an
 address a client read earlier. None of this reaches a correct client, which
 follows tournaments only from the consensus's `EpochSealed` through each
 parent's `NewInnerTournament` and joins only what it has read after
-finality; the sling node does both and never reads factory events. Bounding the
+finality. Bounding the
 level and the allowance in the factory would remove the two shapes for a
 client that does otherwise. That was weighed on 2026-11-10
 ([second contracts audit](reviews/2026-11-10-contracts-audit/REVIEW.md),
@@ -412,9 +415,11 @@ separately from the chess-clock bound.
 At height one, the match identifies the agreed pre-state and the two contested
 post-states.
 
+Either seal verifies the agreed-state proof against the final revealer's
+commitment.
+
 For a leaf tournament:
 
-- `sealLeafMatch` verifies the agreed-state proof.
 - The active side's seal is the final eligible response and applies one
   response discount.
 - Both clocks are made running.
@@ -432,10 +437,12 @@ After sealing, the current `Match.State` storage slots change meaning:
 `otherParent` holds the agree state, `leftNode` holds commitment one's final
 state, and `rightNode` holds commitment two's final state. Code must check the
 match phase before interpreting those fields. The implementation derives
-uninitialized, bisecting, ready-to-seal, and sealed phases from the existing
-fields and exposes phase-specific internal views; it does not add a stored
-phase or reshape the externally visible tuple. The canonical commitment order
-is an intentional change to the sealed tuple's semantics.
+the uninitialized, bisecting, ready-to-seal, and sealed phases from these
+fields; it stores no phase. External readers use the phase-specific views
+`bisectingMatch`, `readyToSealMatch`, and `sealedMatch`, each of which
+reports the phase it found and fills its struct only in that phase. Sealed
+final states are in canonical commitment order (one, then two), whoever
+revealed last and whichever branch diverged.
 
 ### Resolution and winner re-entry
 
@@ -471,10 +478,8 @@ forces the handover at any proof latency of one block or more. The
 survival argument's strategy avoids the cost by planning: when the
 opponent's leaf clock cannot outlive the proof's latency, claim the timeout
 at the opponent's deadline instead of sending the proof
-(reviews/2026-10-13-prt-cyber-verification, L-11). The sling node did not
-do this when it left this repository (2026-12): at a sealed leaf it claims a
-timeout only once one has occurred and otherwise sends the proof. The
-predictive choice is work on the node's list.
+(reviews/2026-10-13-prt-cyber-verification/FINDINGS.md, L-11). A client has
+to plan that choice to avoid the cost.
 
 Why the handover stays. This is a judgment made on 2026-11-10 with the
 [second contracts audit](reviews/2026-11-10-contracts-audit/REVIEW.md) (N-01)
@@ -498,10 +503,10 @@ The argument weighs three things:
   amount by which the proof and the claim together overrun one `G`, never
   more than `G - 2` blocks, and nothing when they fit. That is the one delay
   ledger of dimensioning.md: a proof that late would draw the same blocks
-  from `C` with no Sybil involved. The node's documented latency terms (one
-  poll, preparation dimensioned to half of `G`, inclusion) put the two
-  landings at about 20 to 22 of Ethereum's 25 blocks, an estimate to
-  measure.
+  from `C` with no Sybil involved. The sling node's design, as it stood
+  when it left this repository (2026-12), put its two landings at about 20
+  to 22 of Ethereum's 25 blocks (one poll, preparation dimensioned to half
+  of `G`, inclusion): an estimate, not a measurement.
 - The adversary pays bonds for every one of those blocks. Draining a week
   of `C` takes about 2,200 occurrences at the maximum overrun: about 6,600
   leaf bonds, 3,400 ETH, at three bonds each, and no less than 1,100 ETH if
@@ -516,12 +521,12 @@ The argument weighs three things:
   and this document lean on that partition. Making the leaf an ordinary
   turn, where the seal switches the clock and only the side to move may
   refute the other's leaf, removes the two-clock race altogether, at the
-  price of the sealed-leaf events, the node's planner and a fresh review of
-  the phase. Charging the claim from the opponent's deadline keeps the
+  price of the sealed-leaf events, every client's planner and a fresh
+  review of the phase. Charging the claim from the opponent's deadline keeps the
   partition and still wastes the reverted proof.
 
 What would reopen it: a deployment with real value whose `C` is hours
-rather than days; measurements showing the node's proof and claim together
+rather than days; measurements showing a client's proof and claim together
 approach `G`; a way to stage occurrences for less than a bond each (a
 sub-`G` clock without a late join, or parking without a holder); a
 reference price that falls below this one; or a redesign of the leaf phase
@@ -666,9 +671,11 @@ Its standing follows from the descriptor that `TournamentCreated` or
 a child can be eliminated by its parent.
 
 If no commitment remains, the tournament has finished without a winner. A
-root in that state reports `ROOT_FAILED`; what follows is its consumer's
-concern (`DaveConsensus` refuses to stage it). A parent
-may eventually eliminate a no-winner child.
+root in that state reports `ROOT_FAILED` and carries no result. A consumer is
+expected to take none from it; what it does instead is the consumer's
+concern (the consensus contracts' statement: rollups-contracts,
+`docs/dave-consensus.md`, "What settlement rests on"). A parent may
+eventually eliminate a no-winner child.
 
 ## Clock model
 
@@ -679,13 +686,18 @@ chain. Therefore a wall-clock statement is only valid when the chain's
 `block.number` semantics and the registered conversion agree. On Ethereum a
 missed slot adds no block, so missed slots stretch every budget in wall-clock
 time and a halt of block production freezes every clock. Registration is
-not support: Ethereum is the supported deployment target, and every other
-registered chain is experimental. Refunds price `gasleft` deltas, so on an L2
+not support. Ethereum Mainnet and Sepolia are the supported deployment
+targets: on both, `block.number` counts the chain's own blocks at 12 s slots
+and no parent chain charges a data fee, and Sepolia differs by a testnet's
+eight-hour censorship budget. The six other registered public chains are
+experimental, for the reasons listed below, and the remaining entry is the
+local devnet. Refunds price `gasleft` deltas, so on an L2
 the parent-chain data fee is not refunded. Deployed budgets are block counts
 in an immutable provider: a change to Ethereum's own slot time would scale
 every wall-clock budget by the same factor with no on-chain or node signal,
 halving `C`, `G` and `T` at six-second slots, so such a change is a trigger
-for a new deployment generation (build-system.md).
+for a redeployment: a provider registered at the new block time, and with
+it a new factory address (build-system.md, "Deployment generations").
 
 - OP Mainnet and OP Sepolia register their 2 s L2 block, and Base and Base
   Sepolia their 200 ms one, which `block.number` counts, so the conversion is
@@ -699,7 +711,7 @@ for a new deployment generation (build-system.md).
   transaction, consumes `C` at that rate: on the canonical root-to-leaf path
   of 50 honest actions, a correct commitment lands about 14 actions on OP
   Mainnet and 7 on Arbitrum One before `C` is spent, and the eight-hour
-  testnets cannot land the root join (reviews/2026-10-13-prt-cyber-verification,
+  testnets cannot land the root join (reviews/2026-10-13-prt-cyber-verification/FINDINGS.md,
   L-16; the forced-inclusion delays are leads to verify). A forced action
   also earns no refund at all: a deposit transaction's gas price is zero,
   and the refund is priced at `tx.gasprice`, while its sender pays Ethereum
@@ -712,9 +724,8 @@ for a new deployment generation (build-system.md).
   equal Ethereum's and Sepolia's. That number moves in sequencer-synced steps
   that `G` must absorb, and the sequencer can hold it back and let it jump; a
   jump charges running clocks like censorship, drawing on `C` (Arbitrum's
-  documented behavior, leads to verify). The sling node refuses to
-  start there. Promotion needs time-conformance evidence (TEST-TIME-001) and
-  node support.
+  documented behavior, leads to verify). Promotion needs time-conformance
+  evidence (TEST-TIME-001) and a client that supports it.
 
 See historical findings PRT-001 and TEST-TIME-001 in the
 [`REVIEW.md`](reviews/2026-07-21-prt-dispute-game/REVIEW.md).
@@ -776,7 +787,8 @@ Required clock invariants:
 - A winner survives only if it outlives its full cost. Its stored clock is then
   charged the cost beyond one `G`, never raised above its prior stored
   balance.
-- Pairing never grants time; winner re-entry grants nothing beyond the win's
+- Pairing never grants time; a winner that re-enters pairing in its own
+  tournament, after a proof or a timeout, gets nothing beyond the win's
   discount.
 - Recursive child return may increase the selected side only within the shared
   sealed-pair envelope, by at most `T + 2G` over the carried remainder; it
@@ -798,10 +810,10 @@ The principal time intervals are accounted for as follows:
 | Child finish to parent propagation | Deducted from the carried remainder, then refunded by the refill (up to `T + 2G` for the whole delegation) |
 | Dangling wait | Clock remains paused; closure stops new joins, but existing matches and children may delay finish; one slot bounds only the unpaired population |
 
-The canonical parameters provider rejects `maxAllowance == 0` at deployment.
-Before that guard, a canonical root with zero allowance was already closed at
-its creation instant, so every join failed with `TournamentIsClosed` before
-clock initialization. A zero response budget remains valid and simply applies
+The canonical parameters provider rejects `maxAllowance == 0` at deployment:
+a root with zero allowance would be closed at its creation instant, so
+every join would fail with `TournamentIsClosed` before clock
+initialization. A zero response budget remains valid and simply applies
 no discount. A generic parameters provider is not validated on every factory
 read; supported deployments must validate its complete table before use and
 must treat it as stable for the lifetime of its factory.
@@ -818,7 +830,7 @@ build `T`, and one inclusion is held in reserve for the action in flight: a
 response is accepted only while its latency fits the balance and is
 discounted only after acceptance, so the balance must hold that latency on
 top of the join's lateness, and at the root nothing else does (F-01 in
-reviews/2026-10-13-prt-cyber-verification). `ClockBudgets` computes the
+reviews/2026-10-13-prt-cyber-verification/FINDINGS.md). `ClockBudgets` computes the
 allowance, with `responseBudget = G` and
 `commitmentBudget = T`, from wall-clock inputs: the deployment's block time and
 censorship budget `C`, `G = 5 minutes`, and `T`, which belongs with the
@@ -835,9 +847,9 @@ root join's inclusion, the in-flight reserve, and one delegation per inner
 level on a correct commitment's active path; each child return refunds its
 delegation. On Ethereum mainnet the canonical table gives one week plus 140
 minutes. The
-independent `measure_constants` emulator benchmark and the node's
-level-constants generator show how root slowdown and the
-commitment budget determine tournament strides and heights. On Ethereum `G`
+`measure_constants/` emulator benchmark here, and the sling node's
+level-constants generator, show how root slowdown
+and the commitment budget determine tournament strides and heights. On Ethereum `G`
 is 25 blocks. One root-to-leaf descent with one match at each level spans 92
 tree heights and can earn at most 7 hours 45 minutes of discounts, one at each
 successful response plus one for the leaf match's win.
@@ -913,10 +925,12 @@ known limitations;
 reserve and conservation boundary.
 
 The 2026-10-11 events calibration measured a 5,076,415-unit
-whole-transaction diagnostic for the maximum retained canonical input, 30.26%
-of Ethereum's 16,777,216-unit per-transaction cap and 8.46% of the 60,000,000
-block gas limit observed that day. This establishes material admission
-headroom for that retained witness, not a permanent limit over future forks,
+whole-transaction diagnostic for its maximum-input witness, which ran
+through the consensus contracts' provider (replaced here since by the
+reference provider): 30.26% of Ethereum's 16,777,216-unit per-transaction
+cap and 8.46% of the 60,000,000 block gas limit observed that day. This
+established material admission headroom for that witness, not a permanent
+limit over future forks,
 proof encodings, or state-transition behavior. The
 [`events gas calibration`](reviews/2026-10-11-prt-events-gas-calibration/)
 records the comparison, and the runbook requires it to be repeated.
@@ -954,9 +968,10 @@ operations remain permissionless. Eliminated claimers lose their terminal
 payment claim. `Bond` derives the minimum join bond from the configured
 match-work reserve: the manual gas table and the leaf or non-leaf role determine
 the terminal maximum, tournament height determines the advance count, and the
-work-price cap converts that allocation to Wei. Garbage collection advances
-matches and parent tournaments, but does not imply that every child balance is
-settled. A
+work-price cap converts that allocation to Wei. Eliminating timed-out matches
+(`eliminateMatchByTimeout`) and expired or no-winner children
+(`eliminateInnerTournament`) advances matches and parent tournaments, but
+does not imply that every child balance is settled. A
 no-winner child has neither a winning-claimer payment nor this residual-burn
 path, so its balance remains locked absent another mechanism.
 
@@ -969,8 +984,10 @@ and retry behavior are required because recovery is permissionless. Parent
 propagation deliberately does not settle the child balance: no terminal
 payment rides a tournament progress path, and the one value call on such a
 path is the bounded refund to the caller after every effect, so a winning
-claimer's callback cannot interfere with progress. A consumer that reads the result must keep the same rule,
-as `DaveConsensus` does.
+claimer's callback cannot interfere with progress. A consumer that reads the
+result must keep the same rule: no bond recovery on the path that consumes
+it (the consensus contracts' statement: rollups-contracts,
+`docs/dave-consensus.md`, "What settlement rests on").
 
 Terminal recipient code has the same 50,000-gas execution ceiling and no
 return-data copy. An EOA, delegated EOA, or smart-wallet receive path that
@@ -1005,8 +1022,8 @@ waits dangling, serializing the active pair and then a replacement match.
 Repeating the construction in sequential epochs creates linear cumulative
 disruption for linear forfeited reserves and transaction work. On the
 canonical two-level table that example costs two root bonds and buys about
-`3A + 52G` of extra settlement, 21.5 days on top of the 7.1 undisputed, with
-no censorship: each delegation the correct side is forced through holds a
+three more allowances of settlement, about three weeks on top of the one
+undisputed, with no censorship: each delegation the correct side is forced through holds a
 child open for the correct side's own preserved remainder, and the refill
 keeps that floor constant (prt-delay-bound.md, "Two-level small-population
 prices"). The structural population-window argument applies within one
@@ -1037,7 +1054,7 @@ Required economic invariants:
 
 ## Permissionless cleanup and access
 
-Progress, timeout resolution, child propagation, garbage collection, and bond
+Progress, timeout resolution, child propagation and elimination, and bond
 recovery are permissionless entry points. Correctness must not depend on the
 original claimer being the caller. Claimer identity controls only the capped
 terminal-payment recipient; the residual always goes to the fixed burn sink.
@@ -1048,8 +1065,8 @@ copy's refund comes from the pool, but the honest copy reverts at the honest
 party's expense, up to the EIP-7623 floor of a maximum-input leaf proof
 (about 3.76M gas), with no extra bond for the adversary. The copy still
 makes the move, so this is a slow drain on the honest signer, not a loss of
-defense; the sling node's documents recommend a revert-protecting endpoint
-on L1 as cost protection (reviews/2026-10-13-prt-cyber-verification, L-06).
+defense; a client can send through a revert-protecting endpoint on L1 as
+cost protection (reviews/2026-10-13-prt-cyber-verification/FINDINGS.md, L-06).
 
 Each tournament clone uses its own transient reentrancy lock around
 state-changing calls, external ETH transfers, and child interactions. A nested
@@ -1061,7 +1078,9 @@ trust boundaries and must consume only children linked by the parent.
 
 ## Executable specification priorities
 
-The most important prose invariants should also exist as Foundry properties:
+The prose invariants that most need an executable form are these;
+[`prt-contract-testing.md`](prt-contract-testing.md) says which suites hold
+each and what is missing:
 
 - Stateful tournament accounting and legal lifecycle phases.
 - Clock conservation, non-amplification of cumulative censorship, and
@@ -1072,8 +1091,8 @@ The most important prose invariants should also exist as Foundry properties:
 - Aggregate bond and refund accounting.
 - Deployment time-source conformance.
 
-The bounded single-level scheduler is landed, and the two-level
-honest-survival search of the 2026-10-13 campaign
+`BoundedOneLevelDelay.t.sol` exhausts the single-level schedules in its
+box, and the two-level honest-survival search of the 2026-10-13 campaign
 (`test/properties/HonestSurvivalInvariant.t.sol`) composes the clock
 rules into the safety claim: with budgets one inclusion below the formula, an
 eager correct participant whose actions land within the bounds in the
@@ -1092,8 +1111,5 @@ delay under finite blockspace and late cleanup, and a recursive argument
 that holds for every level count. The finite searches discover and retain
 clock schedules; they must not be presented as that general theorem.
 
-Current Foundry evidence and its remaining gaps live in
-[`prt-contract-testing.md`](prt-contract-testing.md). A validator node's
-behavior at the sealed-leaf timeout boundaries is tested with the node. The
-review archive is historical evidence,
-not a hidden backlog.
+A validator node's behavior at the sealed-leaf timeout boundaries is tested
+with the node.
