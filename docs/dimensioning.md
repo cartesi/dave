@@ -424,12 +424,15 @@ or a formal recursive delay theorem. Any corresponding leniency toward a
 correct participant is incidental, not the security rationale.
 
 The canonical table is two levels, `log2step = [38, 0]` and
-`height = [54, 38]`: the `T = 60` derivation in
+`height = [54, 38]`, deployed with `T = 120 minutes`. The Cartesi Machine's
+maintainers calculated it (stated as of 2026-12; no record of the
+calculation is in this repository). The measurement in
 docs/measurements/constants.md, which prices the leaf on the sling node's
-bulk collection path with hardware slack 2, deployed with `T = 120 minutes` for
-double slack. On Ethereum it gives one week plus 140 minutes. The three-level
-table (`[44, 27, 0]` / `[48, 17, 27]`) predates that derivation and is not a
-`T = 30` derivation; it remains the test table the devnet
+bulk collection path with hardware slack 2, derives the same shape at
+`T = 60`, so the deployed budget is twice the one that measurement needs:
+double slack. On Ethereum the table gives one week plus 140 minutes. The
+three-level table (`[44, 27, 0]` / `[48, 17, 27]`) predates that measurement
+and is not a `T = 30` derivation; it remains the test table the devnet
 deployment serves (`script/DevnetGeometryDeployment.s.sol`), with clocks of
 its own stated in blocks.
 `ArbitrationConstants` holds the deployed table together with its `T`.
@@ -609,14 +612,16 @@ The `script/measure_constants/` emulator harness here and the sling node's
 level-constants generator expose the two inputs that
 shape the level layout: maximum acceptable root slowdown and the time budget
 for constructing an inner commitment. Both derive strides and heights
-bottom-up; the node's generator, which prices the leaf on the node's own
-bulk collection path, produced the checked-in record and caveats in
-`docs/measurements/constants.md`. The emulator harness supplies a second
-measurement method across explicitly selected stress-ng workloads. Generator
-output is evidence for a parameter set, not a permanent constant: workloads,
-hardware assumptions, rounding, and the intended level count must travel with
-the generated table. These tools take `T` and root slowdown as inputs and
-derive strides and heights; they do not derive `G`.
+bottom-up. Neither is the source of the deployed table: they are two checks
+of it, and each gave figures consistent with it (stated as of 2026-12; of
+the two, only a run of the node's is recorded). The node's generator, which
+prices the leaf on the node's own bulk collection path, produced the
+checked-in record and caveats in `docs/measurements/constants.md`. The
+emulator harness measures across explicitly selected stress-ng workloads.
+Generator output is evidence for a parameter set, not a permanent constant:
+workloads, hardware assumptions, rounding, and the intended level count must
+travel with the generated table. These tools take `T` and root slowdown as
+inputs and derive strides and heights; they do not derive `G`.
 
 This timing and geometry process is separate from EVM refund calibration.
 [`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md) owns
@@ -670,9 +675,10 @@ protocol worst case or a representative application distribution.
   recursively from
   `log2step[i] = log2step[i + 1] + height[i + 1]`; the root slowdown budget
   selects the top stride, and `log2step[0] + height[0] = 92` closes the
-  meta-cycle span. `ArbitrationConstants.sol` holds the live result; the
-  2026-10-09 derivation
-  ([measurements/constants.md](measurements/constants.md)) records how it
-  was adopted, and its checklist says what a new table must move together;
+  meta-cycle span. `ArbitrationConstants.sol` holds the deployed table; the
+  2026-10-09 measurement
+  ([measurements/constants.md](measurements/constants.md)) is a check the
+  table is consistent with, not its source, and the record's checklist says
+  what a new table must move together;
   the [completed review](reviews/2026-07-21-prt-dispute-game/REVIEW.md)
   preserves the decision provenance.

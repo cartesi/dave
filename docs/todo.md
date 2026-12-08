@@ -12,8 +12,9 @@ carry no backlog (reviews/README.md).
   changed), and re-measure the heaviest instruction's usteps while there;
   the per-input compute contract and the worst-case leaf proof plus fallback
   latency (CF-01, one shared `G` for both landings) follow from it. The
-  record's generator is the sling node's measurement tool;
-  `script/measure_constants/` is the second method.
+  Cartesi Machine's maintainers calculated the table; the node's measurement
+  tool, whose run is the record, and `script/measure_constants/` are two
+  checks of it.
   (measurements/constants.md, dimensioning.md)
 - Re-derive the reference price on the sling node's Linux figures, which are
   not measured yet. On v0.23 its whole time per input is under the 36 ms
@@ -43,6 +44,11 @@ carry no backlog (reviews/README.md).
 
 ## Contracts and assurance
 
+- Correct the NatSpec of `COMMITMENT_BUDGET` in `ArbitrationConstants.sol`,
+  which still calls the table the record's 60-minute derivation (the
+  documents were corrected in 2026-12). A comment under `src/` moves the
+  provider's and the factory's addresses, so it goes with the next change
+  that moves them. (dimensioning.md)
 - Review the honest-survival argument (dimensioning.md, "Honest survival
   under the budgets") by someone other than its author, and decide whether
   the searches gate the external audit or are handed over as evidence. The

@@ -6,15 +6,19 @@ hash at each stride of a level, sets the level's height from how many hashes
 fit in the commitment budget, and adds a level above while those hashes slow
 the machine by more than the root is allowed; the root takes the span that
 remains. It is kept beside the table it explains
-(`src/arbitration-config/ArbitrationConstants.sol`): running it shows where
-such numbers come from better than prose does.
+(`src/arbitration-config/ArbitrationConstants.sol`): running it shows how
+such numbers are measured better than prose does.
 
-The deployed table was not produced by it. That one was derived with the
-sling node's measurement tool, which prices the leaf on the node's own bulk
+It is not where the deployed table came from. As of 2026-12 the table's
+provenance is this: the Cartesi Machine's maintainers calculated it, and two
+measurement tools gave figures consistent with it. This harness is one. The
+other is the sling node's tool, which prices the leaf on the node's own bulk
 collection path and lives in the sequencer repository (`sling/justfile`,
-recipe `measure-level-constants`); `docs/measurements/constants.md` is its
-record. Use this harness as a second method when changing the deployed
-geometry.
+recipe `measure-level-constants`). Neither is the table's source, and
+neither ranks behind the other: they are two checks of one table. This
+repository holds no record of the calculation, and of the two checks only a
+run of the node's tool is recorded (`docs/measurements/constants.md`). Run
+this harness as one of the checks when changing the deployed geometry.
 
 Its recipes are the root justfile's `geometry` module. No CI job and no
 `check` recipe runs it, so it is only known to work as of its last run:

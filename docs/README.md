@@ -50,8 +50,9 @@ The contracts in depth:
 - [runbooks/prt-refund-gas-calibration.md](runbooks/prt-refund-gas-calibration.md)
   - the procedure for measuring action allocations and tracing their effect
   into bonds and addresses.
-- [measurements/constants.md](measurements/constants.md) - the dated record
-  of the derivation the deployed table was adopted from.
+- [measurements/constants.md](measurements/constants.md) - a dated run of
+  the node's measurement tool, which the deployed table is consistent with.
+  It is not where the table came from.
 - The [PRT paper](papers/prt.pdf) and the [Dave paper](papers/dave.pdf).
   Neither matches the implemented variant exactly; see
   [dispute-game.md](dispute-game.md#relationship-to-the-papers).
