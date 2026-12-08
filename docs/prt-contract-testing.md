@@ -6,8 +6,9 @@ node or of a consensus contract against these contracts live with those
 consumers, not here.
 
 Exact campaign counts, hashes, mutation experiments, and release results are
-historical evidence in the
-[`TEST-REPORT.md`](reviews/2026-07-21-prt-dispute-game/TEST-REPORT.md) archive.
+historical evidence in the dated records under [`reviews/`](reviews/README.md);
+the first is the 2026-07-21
+[`TEST-REPORT.md`](reviews/2026-07-21-prt-dispute-game/TEST-REPORT.md).
 
 ## Commands
 
@@ -29,7 +30,9 @@ just test-stf-fuzzy
 ```
 
 `just test-gas` runs the Tournament-only witnesses and the leaf-proof
-witnesses. `just test-all` combines the dispute, state-transition and gas
+witnesses. `just test-disputes` runs the Tournament-only ones too, and the
+reference provider's own test, since none of them is an `*FfiTest`; only the
+leaf-proof witnesses need `test-gas`. `just test-all` combines the dispute, state-transition and gas
 gates, and `just check`, which CI runs, adds formatting, the Lua lint and the
 build tooling's own tests.
 The witnesses are one-sided: a pass means
@@ -134,14 +137,14 @@ The living clock evidence map is:
 | Independent one-level topology and clock ghost state | `test/properties/TournamentLifecycleInvariant.t.sol` |
 | Reachable lower bounds and exhaustive small one-level schedules | `test/properties/LeafPopulationDelay.t.sol` and `test/properties/BoundedOneLevelDelay.t.sol` |
 | Shared child envelopes, propagation, concurrent children, and generic depth | `test/properties/RecursiveTournamentLifecycle.t.sol`, `ConcurrentRecursivePopulation.t.sol`, and `FourLevelRecursiveLifecycle.t.sol` |
-| Ethereum and local-devnet block conversion for response and allowance budgets | `test/Deployment.t.sol` |
+| Block conversion of the response and allowance budgets on every registered chain | `test/Deployment.t.sol` (Ethereum and the devnet), `test/DeploymentChainBudgets.t.sol` (the 2 s and 200 ms chains, and a slot-time halving) |
 | Published schedules and standing against the views, the classifier, and the mutators | `test/properties/EventViewAgreement.t.sol`, `StandingExactness.t.sol`, `RecursiveTournamentLifecycle.t.sol` (parent verbs at the child's published standing), the schedule tests in `test/MatchClocks.t.sol`, and the deadline tests in `test/Clock.t.sol` |
 | Composed honest survival under `C`, both orientations, formula budgets | `test/properties/HonestSurvivalInvariant.t.sol`, `HonestSurvivalSchedule.t.sol`; one to four levels in `MultiLevelHonestSurvival.t.sol`; a second adversary at two and three levels in `DefendedWalk.t.sol` |
 | Strict against inclusive latencies at the formula | `test/properties/InclusiveLatencyBoundary.t.sol` |
 | The priced leaf proof-to-timeout handover, and a sealed leaf race decided by the clocks | `test/properties/LeafHandover.t.sol`, `LeafRaceFastForward.t.sol` |
 | Legality, observer views, clock effects, child linkage, and root finality against a model at two and three levels | `test/properties/AdversarialWalk.t.sol` |
 | The predecessor state and counter Tournament hands the adapter, every descent and every epoch boundary | `test/properties/AdapterComposition.t.sol` (independent coordinate model), `test/TournamentStateTransitionExtremesFfi.t.sol` (real adapter and proofs at the extremes) |
-| The one-level in-flight reserve (F-01) | `test/config/RootAllowanceReserve.t.sol`, `test/config/ClockBudgets.t.sol` |
+| The one-level in-flight reserve (finding F-01 in reviews/2026-10-13-prt-cyber-verification/FINDINGS.md) | `test/config/RootAllowanceReserve.t.sol`, `test/config/ClockBudgets.t.sol` |
 
 Within `RecursiveTournamentLifecycle.t.sol`,
 `testChildWinnerSelectsParentSideByFinalStateNotByRoot` pins final-state
@@ -215,8 +218,9 @@ Behavioral tests inject the geometry they require. Imports of production
 Clock, Match, Tournament, or accounting properties.
 
 The suite uses one-, two-, and four-level fixtures to exercise generic
-structure. Historical Top/Middle/Bottom suites use a frozen test-owned provider
-under `test/characterization/`. None of these fixtures proves that an off-chain
+structure. The historical three-level suites
+(`test/characterization/HistoricalThreeLevel*.t.sol`) use a frozen
+test-owned provider, `test/fixtures/HistoricalThreeLevelGeometry.sol`. None of these fixtures proves that an off-chain
 client uses a selected deployment table; that is a client's own test, against
 the release it pins.
 
@@ -265,7 +269,9 @@ Those vectors come from the emulator, with no second implementation of the
 epoch rules between it and the adapter. `test/step/cli_proofs.lua` asks its
 CLI (`cartesi-machine --log-state-transition`) for the transition at a
 position of an epoch on the yield image, and holds no rule of its own: the
-CLI decides which logs the position takes, and the script packs them.
+CLI decides which logs the position takes, and the script packs them. The
+one rule the suite owns is in `test/step/StepProofs.sol`, which splits the
+adapter's counter into the CLI's position (input, mcycle, ucycle).
 
 `test/step/constructed_proofs.lua` covers machines the CLI cannot build,
 since each needs a register set and the CLI has no option for that: the
@@ -292,8 +298,8 @@ describe the same machine fails by name.
 A nonempty DA payload paired with the provider's zero out-of-range root is
 rejected (`StateTransition.t.sol`): a position with no input carries no input
 bytes, which fixes the proof's length for the leaf refund.
-One composition test carries a canonical input-opening vector through
-the real leaf Tournament and `CartesiStateTransition` with a standalone
+One composition test (`test/TournamentStateTransitionFfi.t.sol`) carries a
+canonical input-opening vector through the real leaf Tournament and `CartesiStateTransition` with a standalone
 `IDataProvider`. This pins the generic dispute seam without a consensus
 contract and without another expected-root implementation.
 `test/TournamentStateTransitionExtremesFfi.t.sol` extends that seam to the capacity extremes: the epoch's
@@ -301,6 +307,27 @@ last counter, the opening of the last input slot with and without an input, a
 position-zero divergence on the plain-step branch, a child's last position,
 and a rejected-input closing, on both leaf heights and both orientations,
 asserting the counter by exact calldata and the branch by the provider call.
+
+Three limits of the evidence that a wrong leaf proof is refused, each a
+to-do item (todo.md, "Contracts and assurance"):
+
+- `WrongFinalState` is asserted where the step is a recording stub or the
+  hand-built identity step (`test/properties/AdapterComposition.t.sol`). The
+  suites on emulator proofs call `winLeafMatch` for the winning side alone.
+  The refusal is the Tournament's comparison after the adapter returns, so
+  where the proof came from cannot change it; what is missing is a test
+  that shows it on a machine's own proof.
+- The mutation, truncation and replay tests on emulator proofs
+  (`test/StateTransitionFfi.t.sol`) and the cross-branch probe of
+  `test/TournamentStateTransitionExtremesFfi.t.sol` expect a revert without
+  naming it. They hold that the adapter refuses, not why: a revert for
+  another reason (a panic, a harness fault) would pass. Naming the errors
+  needs each case's error established first, and most are revert strings of
+  the pinned step library, so pinning them ties these suites to its wording
+  at every bump.
+- `WrongNodesForStep` is asserted only in
+  `test/characterization/HistoricalThreeLevelLeaf.t.sol`, with the state
+  transition mocked, and goes if that suite is retired.
 
 This is bounded cross-implementation evidence for the v0.23 adapter. It is not
 an exhaustive enumeration of every RV64 instruction, access-log shape, proof
@@ -337,10 +364,10 @@ Within one deployment generation, the supported wire surface includes the
 Tournament function, event, and error ABI plus the immutable clone-argument
 encoding. An intentional wire-format break starts a new generation: deploy a
 fresh Tournament implementation and factory, release them under a new tag,
-and name the break in the changelog. The consensus contracts and validator
-clients pin a release of this repository, so they cross to the new generation
-when they move that pin, and no live dispute or persisted event stream
-crosses with them.
+and name the break in the changelog. The consensus contracts pin a release
+of this repository and validator clients pin a release of the consensus
+contracts, so each crosses to the new generation when its pin moves, and no
+live dispute or persisted event stream crosses with them.
 
 Storage layout and raw Match and Clock encoding are internal in the current
 non-upgradeable design. There is no supported state migration or raw-storage
@@ -363,9 +390,9 @@ difference means white-box probes must be reviewed. A bytecode difference
 changes deployment identity and may change CREATE2-derived addresses. Inspect
 every unexpected difference rather than updating a recorded value
 mechanically, but do not require internal hashes to remain equal. Metadata-free
-hashes also do not enforce the EIP-170 runtime-size ceiling; every
-release-facing contract change must still pass the full `forge build --sizes`
-gate.
+hashes also say nothing about the EIP-170 runtime-size ceiling, and no
+recipe checks it: run `forge build --sizes src` on a release-facing
+contract change. `Tournament` is the one to watch.
 
 ## When to add tests
 
@@ -382,13 +409,16 @@ priced schedule, a lower-bound trace, rather than a property. A
 `testRegression...` test reproduces a fixed finding. A `testSample...` test
 runs a fixed set of seeds of a fuzz or stateful property and asserts that
 the operations it is meant to exercise executed, so a green property is not
-vacuous. A `testControl...` test shows that a property can fail: it replays
-a recorded schedule one step past the boundary the property claims, and a
-behavior change that moves the schedule needs a new recording. Review
+vacuous. A `testControl...` test is a control for a neighboring property or
+trace. Most show that the property can fail, by replaying a recorded
+schedule one step past the boundary it claims; some are positive controls,
+showing that the same schedule survives on the other side. A behavior
+change that moves the schedule needs a new recording. Review
 campaigns place their tests by the ownership table above, not in a directory
 of their own; the 2026-10-13 campaign's tests are listed in
 reviews/2026-10-13-prt-cyber-verification/REVIEW.md and the 2026-11-10
-campaign's in reviews/2026-11-10-contracts-audit/REVIEW.md.
+campaign's in reviews/2026-11-10-contracts-audit/REVIEW.md (both records
+write their paths under the `prt/contracts/` prefix the tests had then).
 
 Do not add fixed lifecycle traces or fuzz volume solely to improve headline
 counts. Current non-claims include a general recursive adversarial-arrival
