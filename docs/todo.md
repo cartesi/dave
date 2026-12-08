@@ -20,16 +20,26 @@ carry no backlog (reviews/README.md).
   threshold on macOS, so inputs alone no longer outrun the root join there,
   and the price follows from the next wall: the drain (up to 2^24 inputs'
   time, up to 4.4 days of a week at those figures) combined with other
-  delays, or the snapshot disk.
-  (dimensioning.md, One reference price)
+  delays, or the snapshot disk. What it can move here is `C`, and with it
+  the root allowance.
+  (dimensioning.md, "One delay ledger, one reference price")
 
 ## Upstream (Cartesi Machine, arm's length: nothing waits on it)
 
+- Ask whether the CLI should log an input's delivery at the input's first
+  position on a machine that has already ended (halt, exception, unexpected
+  yield, mcycle overflow), as the adapter requires (observed on v0.23.0: it
+  logs the step alone; the states agree, the proof bytes do not, and the
+  adapter refuses the CLI's). The suites construct those five proofs for
+  now. (prt-contract-testing.md, "State-transition boundary")
 - Ask for a CLI that delivers to a halted template with an input yield
   pending, as the step does (observed on v0.23.0: the CLI does not deliver,
-  and the state after differs). (computation-hash.md)
-- Track upstream PR #390 (new pristine uarch hash and proof format) as its own
-  coordinated generation. (build-system.md)
+  and the state after differs), so that the CLI can be the oracle for that
+  proof, which the suites construct for now.
+  (prt-contract-testing.md, "State-transition boundary")
+- Track the emulator's pull request 390 (cartesi/machine-emulator: a new
+  pristine uarch hash and proof format) as its own coordinated generation.
+  (build-system.md, "Emulator and step versions")
 
 ## Contracts and assurance
 
@@ -38,29 +48,32 @@ carry no backlog (reviews/README.md).
   the searches gate the external audit or are handed over as evidence. The
   second contracts audit re-derived the balance blind and extended the
   search to four levels; that is a second automated reading, not this
-  review. (dispute-game.md)
+  review.
 - Re-check the pinned solc (0.8.38) against its bug list at the audit
   freeze; none was listed for it on 2026-11-10. (plans/audit-readiness.md)
 - Prepare the external contracts audit: scope, trust boundaries, non-claims,
-  the pre-audit items below, freeze and audit identity:
-  [plans/audit-readiness.md](plans/audit-readiness.md).
-  (AGENTS.md)
-- Say that on-chain geometry validation is test-only.
-  (prt-contract-testing.md)
+  the plan's pre-audit items, freeze and audit identity.
+  ([plans/audit-readiness.md](plans/audit-readiness.md))
 - Write a deployment runbook: chains, parameters, broadcast, address
-  verification against the release asset, post-deploy checks.
-  (build-system.md, deployment generations)
+  verification against the release asset, post-deploy checks. A consumer is
+  expected to bind to the code at the addresses its own build computes and
+  not to deploy PRT, so this verification is the only link from the bytes
+  on a chain to a release. (build-system.md, "Deployment generations";
+  plans/audit-readiness.md, pre-audit item 2)
 - If a table with three or more levels leaves test-only use, retain an
-  inner-elimination witness in a middle tournament: the non-root standing
-  branch there is estimated at about 153,000 units, reviewing above
-  `ELIMINATE_INNER_TOURNAMENT`.
-  (reviews/2026-10-11-prt-events-gas-calibration)
-
-## Tooling
-
-- The toolchain is off the bare PATH (forge, the CLI and the pinned emulator
-  come from the nix devshell): recipes that enter it, or a doctor check that
-  names the fix. (build-system.md)
+  inner-elimination witness in a middle tournament.
+  (runbooks/prt-refund-gas-calibration.md, section 3)
+- Submit the losing side of a leaf match with an emulator proof and assert
+  `WrongFinalState`: one call in `test/TournamentStateTransitionFfi.t.sol`.
+  Only a stub and a hand-built step hold it today; low, since the refusal
+  does not depend on where the proof came from.
+  (prt-contract-testing.md, "State-transition boundary")
+- Name the error in the mutation, truncation and replay tests on emulator
+  proofs, which expect any revert. It takes a decision first: most of those
+  errors are revert strings of the pinned step library. (same section)
+- Assert `WrongNodesForStep` in a current suite, on an injected geometry:
+  one test. Only the historical three-level characterization holds it
+  today, with the state transition mocked. (same section)
 
 ## Decisions
 
@@ -68,8 +81,11 @@ carry no backlog (reviews/README.md).
   descriptors, bonds and `StandingChanged` that consumers asked for, in
   cartesi/dave#287's generation (cartesi/dave#297). A later field is a wire
   break: it lands before the audit freeze or waits for the next generation.
-  (dispute-game.md)
-- The safety-gate branch stays tabled: the delay lives in DaveConsensus
-  staging and sentries, and the branch is kept for its `ITask` genericity.
-- Open: the external audit's scope, firm and date, and whether R19 gates it
-  (plans/audit-readiness.md).
+  (build-system.md, "Deployment generations")
+- The safety-gate branch (`feature/safety-gate`) stays tabled. PRT puts no
+  delay between a root's result and its use; a consumer that wants one
+  provides it, and the consensus contracts state theirs (rollups-contracts,
+  `docs/dave-consensus.md`, "What settlement rests on"). The branch is kept
+  for its `ITask` genericity.
+- Open: the external audit's scope, firm and date, and whether the
+  honest-survival review gates it (plans/audit-readiness.md).
