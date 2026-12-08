@@ -65,7 +65,7 @@ rather than by claimer or root lineage, so a distinct child root may enter
 either parent's final-state class. More exact lineage accounting would alter
 individual schedules without excluding the preserved-clock delay strategy.
 The fixed-budget, fixed-metric qualification and its non-claims are documented
-in [`dimensioning.md`](dimensioning.md).
+in [`dimensioning.md`](dimensioning.md), "Base-layer censorship model".
 Thus recursive propagation may transfer live clock mass within the sealed pair,
 but does not create live pair-level clock mass. The eliminated side's historical
 clock storage may remain. Pairing never grants time, and ordinary
@@ -123,9 +123,10 @@ for `P` commitments of one common height. This is deliberately conservative;
 many timeout paths consume only one clock. It is also an upper-bound argument,
 not a claim that half the population disappears after one allowance.
 
-Production-path lower-bound traces show why that distinction matters. In the
-height-three fixture, let two equal clocks start with allowance `A >= 2` and let
-`0 <= G < A`. The active side can respond at `A - 1`, retaining `G + 1`, then
+Production-path lower-bound traces
+(`test/properties/LeafPopulationDelay.t.sol`) show why that distinction
+matters. In the height-three fixture, let two equal clocks start with
+allowance `A >= 2` and let `0 <= G < A`. The active side can respond at `A - 1`, retaining `G + 1`, then
 make the other side consume its full allowance. The first match is deleted at
 elapsed time `2A - 1`. If a third claim has waited dangling since the initial
 block, re-pairing starts its untouched clock and its timeout becomes available
@@ -136,7 +137,9 @@ time. They neither show that a responsive correct participant must follow the
 schedule, disprove the coarser population-window upper bound, nor prove that
 this is the globally optimal adversarial strategy.
 
-A separate proof-inclusive finite-state model exhausts every schedule in its
+A separate proof-inclusive finite-state model
+(`test/fixtures/BoundedOneLevelDelayModel.sol`, run by
+`test/properties/BoundedOneLevelDelay.t.sol`) exhausts every schedule in its
 clock abstraction for `N = 1..6`, `A = 1..4`, `G = 0..2`, and `H = 1..3`
 under prompt first-eligible-block timeout cleanup. It explores late joins,
 responses, pre-timeout proofs, timeout and proof settlement, re-pairing, and
@@ -151,26 +154,26 @@ where g = min(G, A - 1)
 
 The last term appears because a win earns one `G`: an earlier pair can reach
 its leaf and end with a proof inside one `G`, so its survivor re-pairs with a
-full clock later than a timeout path would allow.
+full clock later than a timeout path would allow. The maximum witness for
+`N = 3, A = 4, G = 2, H = 3` completes at relative block 20 through exactly
+such a proof, and the same test file replays it against `Tournament`.
 
 The pair count `ceil(N / 2)` is a fit to this box, not a law. It equals
 `ceil(log2(N))` for every `N` from 2 to 6, and it cannot continue: the
 halving statement above caps the windows after closure at `ceil(log2(N))`.
-A port of the model run past the box finds the logarithm. At `A = 2`,
-`G = 0`, `H = 2` the maxima for `N = 7..10` are 7, 8, 9, 9, where the pair
-count would give 9, 9, 11, 11: the same formula with `ceil(log2(N))` in
-place of the pair count, plus a few blocks where a one-block clock, left by
-a late join (`N = 8`) or by a charged response (`N = 15` and `16`), staggers
-a re-pairing. The port is scratch work, not kept in the repository; widening
-the fixture's packing is what would pin this.
+A lead, from a port of the model that is not kept in the repository: run
+past the box, it finds the logarithm. At `A = 2`, `G = 0`, `H = 2` its
+maxima for `N = 7..10` are 7, 8, 9, 9, where the pair count would give 9,
+9, 11, 11: the same formula with `ceil(log2(N))` in place of the pair
+count, plus a few blocks where a one-block clock left by a late join or by
+a charged response staggers a re-pairing. Nothing here reproduces those
+numbers; widening the fixture's packing is what would pin them.
 
 Height one has a distinct leaf-race table. The model deliberately lets either
 side be provable independently at each leaf, forgetting cross-match correctness
 correlation, and it does not impose an honest-validator strategy. Its values are
 therefore a conservative clock-only envelope for that finite box, not the
-general adversarial theorem. The executable maximum witness for
-`N = 3, A = 4, G = 2, H = 3` completes at relative block 20, through exactly
-such a proof, and is replayed against `Tournament`.
+general adversarial theorem.
 
 Progressively late joins have their initial clocks reduced by their lateness,
 and ordinary re-pairing never refills a survivor; only a child return refills
@@ -306,7 +309,7 @@ deletion. `T - A` is the sum of the gaps.
 
 The closed form is not tight for the program it bounds: over
 `2 <= N <= 2^14` the program's exact optimum stays at least 0.98 rounds
-below it.
+below it (computed outside the repository; nothing here reproduces it).
 
 The constant `ln 2` on the square is the proof's, not the game's. A second
 argument, stepping through the root by quantiles, brings it to `1/2`. At an
@@ -352,7 +355,8 @@ in `y`: twice the balanced construction's square term, and the leading term
 of the second upper bound. Optimizing the split by wave, a child lasting one
 round whatever joins it, reaches at least
 `y^2 / 2 - y * log2(y) + 1.5 * y` rounds for every `N` from 16 to `2^13`
-and at the powers of two checked up to `2^50`.
+and at the powers of two checked up to `2^50` (also computed outside the
+repository).
 
 On the contract's clocks a wave costs about one allowance in the root, where
 one Sybil of each pair spends its clock across its turns before the seal,
@@ -383,7 +387,8 @@ first proof's `ln 2` against the attack's `1/2` is about 1.3 on the square
 term. The window `W1 = 2A + H1 * G` against the `A + H1 * G` an attacker
 reaches per round is about 2: the one-level window charges both clocks of a
 pair where the reachable schedules spend one. Closing the second is
-one-level work, and open. At the smallest populations the traces of the
+one-level work: a sharper one-level window. It is not done, and nothing
+schedules it. At the smallest populations the traces of the
 next section are exact and the bound is loose.
 
 `N` counts postings, not capital. A finished tournament pays its winner one
@@ -391,7 +396,11 @@ bond plus a tenth of what is left above it and burns the rest, so every
 claim in a tournament of two or more leaves at least `0.45` of a bond
 burned or paid out as refunds. Capital recycled through winners therefore
 funds at most `20 / 9` of its face in such postings, which moves `y` by less
-than `1.16`, as long as refunds repay gas and are not income. A child that
+than `1.16`, as long as refunds repay gas and are not income. They
+can be a little more: what a refund can pay above its recipient's cost
+(prt-refund-accounting.md, "Economic interpretation") is well under that
+`0.45` of a bond per claim, so it changes the constant and not the
+conclusion. A child that
 one claim joins returns the whole bond, and lasts only its closure, as an
 empty one does. Different bond values per level move `y` by a constant too.
 
@@ -419,9 +428,9 @@ its closure, whoever joins it. Against a correct side that responds within
 whatever the Sybil spent, and the child-return refill restores it, so every
 delegation the adversary forces costs about `A` of settlement. The root's
 dangling slot holds a second Sybil's full paused clock for free. The traces in
-`test/properties/DelayPerRootBond.t.sol` (small two-level geometry,
-extrapolated to the canonical table at Ethereum budgets, `A` about 51,100
-blocks, `G = 25`, `T = 600`) give:
+`test/properties/DelayPerRootBond.t.sol` run a small two-level geometry;
+the table extrapolates them to the canonical table at Ethereum budgets (`A`
+about 51,100 blocks, `G = 25`, `T = 600`):
 
 | Bonds | Settlement | Extra over the undisputed `A` |
 | --- | --- | --- |
@@ -431,16 +440,23 @@ blocks, `G = 25`, `T = 600`) give:
 | one root bond joining `G + 1` blocks before closure | about `2A` | about `A` |
 | one root and two leaf bonds in the correct side's child | about `3A` | about `2A` |
 
+The test asserts the two-bond row's block exactly (`4A - 2` in its
+geometry) and fixes the one-bond row through its closure assertions; the
+last two rows are logged, not asserted. The `52G` term and the
+canonical figures are the extrapolation's; no test here derives them.
+
 Two root bonds, 0.72 ETH at the work price, therefore buy about 21.5 days of
 extra settlement with no censorship and a fully responsive correct side.
 Past these first delegations the bracket halving takes over and delay grows
 with the square of the logarithm of the bonds ("Two-level bound"). Nothing
-here exceeds the accepted per-epoch vandalism or the delay non-claim; it
-prices them.
+here exceeds the accepted per-epoch vandalism or the delay non-claim
+(dispute-game.md, "Bonds and refunds" and the claim table in "Delay, work,
+and bracket shape"); it prices them.
 
 ## Post-closure staggered release
 
-The linear honest-work regime of dispute-game.md is bounded by settlement,
+The linear honest-work regime of dispute-game.md ("Delay, work, and bracket
+shape") is bounded by settlement,
 not by the join window. Sybil pairs that join inside the window can each burn
 the elder's clock to `G + 1` one block before closure and let the newcomer's
 clock run out at a chosen block after closure; the pair's timeout then
@@ -454,4 +470,4 @@ root height 54 that is about 988 matches at `delta = 1` and 75 at
 `delta = G`, each 27 advances and one timeout claim, inside roughly one
 allowance after closure. Settlement delay is unchanged by the count; what the
 count sizes is a validator node's throughput and its RPC provider's
-capacity, which the node's own documents dimension.
+capacity, which a node dimensions for itself.
