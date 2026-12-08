@@ -38,9 +38,9 @@ are its modules (`just programs::<recipe>`, `just geometry::<recipe>`).
 5. The yield machine image (`test/programs`, `just programs::build-yield`):
    built with the `cartesi-machine` CLI from a downloaded kernel and rootfs,
    each pinned by SHA-256. It is the one image the suites run.
-6. The geometry benchmark (`measure_constants/`, the `geometry` module): an
-   emulator-level harness for exploring tournament tables. It is not part of
-   `setup` or `check`.
+6. The geometry benchmark (`script/measure_constants/`, the `geometry`
+   module): an emulator-level harness for exploring tournament tables. It is
+   not part of `setup` or `check`.
 
 Just is the public dependency graph: a recipe stays inline when it is a
 command or a short pipeline. Logic that branches, loops, retries or
@@ -194,7 +194,7 @@ describe the same machine. The pins that name a machine generation here:
 - the yield image's root hash and the dependency digest in
   `script/measure-prt-gas.sh`; and
 - the emulator version the geometry benchmark requires
-  (`measure_constants/measure.lua`).
+  (`script/measure_constants/measure.lua`).
 
 Search for the current version rather than treating this list as
 exhaustive. `EmulatorConstantsFfiTest` holds every generated constant of the

@@ -605,7 +605,7 @@ including its win. One descent through one match at each level totals 465
 minutes. These are per-match cumulative
 ceilings, not values deposited into a clock or a whole-tournament maximum.
 
-The `measure_constants/` emulator harness here and the sling node's
+The `script/measure_constants/` emulator harness here and the sling node's
 level-constants generator expose the two inputs that
 shape the level layout: maximum acceptable root slowdown and the time budget
 for constructing an inner commitment. Both derive strides and heights

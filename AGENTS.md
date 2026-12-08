@@ -30,9 +30,9 @@ test/                Foundry suites. test/step/ holds the Lua wrappers that
                      yield machine image those proofs come from.
 script/              Deployment scripts and per-chain wrappers, the doctor,
                      the gas measurement, and the build tooling with its
-                     tests.
-measure_constants/   Emulator-level benchmark for exploring tournament
-                     geometry. Not part of setup or check.
+                     tests. script/measure_constants/ is the emulator-level
+                     benchmark for exploring tournament geometry; it is not
+                     part of setup or check.
 docs/                The knowledge base. Start at docs/README.md.
 docs/papers/         The original PRT and Dave papers: background, not the
                      contract specification. Dave's successor tournament

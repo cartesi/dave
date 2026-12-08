@@ -13,7 +13,7 @@ carry no backlog (reviews/README.md).
   the per-input compute contract and the worst-case leaf proof plus fallback
   latency (CF-01, one shared `G` for both landings) follow from it. The
   record's generator is the sling node's measurement tool;
-  `measure_constants/` is the second method.
+  `script/measure_constants/` is the second method.
   (measurements/constants.md, dimensioning.md)
 - Re-derive the reference price on the sling node's Linux figures, which are
   not measured yet. On v0.23 its whole time per input is under the 36 ms

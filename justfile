@@ -3,7 +3,7 @@
 # `just --list programs`, `just --list geometry`.
 
 mod programs 'test/programs'
-mod geometry 'measure_constants'
+mod geometry 'script/measure_constants'
 
 # Recipe lines with pipes fail honestly instead of reporting the
 # last stage's status (no recipe here pipes to head/tail, where
@@ -129,7 +129,7 @@ check-fmt:
 
 # lint the emulator wrappers of the step suites and the geometry benchmark
 lint-lua:
-    luacheck test/step measure_constants/measure.lua
+    luacheck test/step script/measure_constants/measure.lua
 
 # focused tests for the build tooling shell code (receipts, checkers, prune)
 test-build-tooling:

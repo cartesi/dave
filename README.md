@@ -126,7 +126,7 @@ moved.
 - Lua 5.4 and luacheck
 - A C compiler (invoked as `gcc`), GNU make, pkg-config, and a `lua5.4`
   executable, only for the geometry benchmark
-  ([measure_constants/](measure_constants/README.md))
+  ([script/measure_constants/](script/measure_constants/README.md))
 
 **Setup:**
 

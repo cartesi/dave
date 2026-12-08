@@ -847,7 +847,7 @@ root join's inclusion, the in-flight reserve, and one delegation per inner
 level on a correct commitment's active path; each child return refunds its
 delegation. On Ethereum mainnet the canonical table gives one week plus 140
 minutes. The
-`measure_constants/` emulator benchmark here, and the sling node's
+`script/measure_constants/` emulator benchmark here, and the sling node's
 level-constants generator, show how root slowdown
 and the commitment budget determine tournament strides and heights. On Ethereum `G`
 is 25 blocks. One root-to-leaf descent with one match at each level spans 92
