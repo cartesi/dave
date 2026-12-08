@@ -1,10 +1,10 @@
 # Emulator constants benchmark
 
-This is the independent emulator-level reference harness for exploring PRT
-tournament geometry. The Rust node's `just measure-level-constants` remains
-the current generator for `docs/measurements/constants.md`; use this harness as
-a second measurement method when changing the deployed geometry. Its recipes
-are the root justfile's `geometry` module.
+This is the emulator-level harness for exploring PRT tournament geometry,
+and the one measurement method this repository keeps. The deployed table was
+derived with the sling node's measurement tool, which lives with the node;
+use this harness as a second method when changing the deployed geometry. Its
+recipes are the root justfile's `geometry` module.
 
 The harness uses the checksum-pinned `test/programs/linux.bin` and
 `rootfs.ext2`. For every selected workload it starts stress-ng, waits until its
