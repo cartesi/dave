@@ -4,9 +4,10 @@
 
 This repository now holds the PRT dispute contracts alone. The consensus
 contracts (`DaveConsensus`, `DaveAppFactory`) and the validator node left it,
-with their tests and documents. Each is released from its own repository and
-pins a release of this one, so their changes since v3.0.0-beta.1 are not
-listed here.
+with their tests and documents. Each is released from its own repository:
+rollups-contracts pins a release of this one, and the node pins a
+rollups-contracts release. Their changes since v3.0.0-beta.1 are not listed
+here.
 
 ### Contracts
 
@@ -26,8 +27,16 @@ listed here.
   project can take this repository as a Soldeer git dependency pinned to a
   release tag, and `recursive_deps = true` then installs solidity-step and
   OpenZeppelin at the versions these contracts are tested with.
-  `docs/build-system.md` shows what a consumer writes, and how it deploys
-  with a release's own bytecode. The move changes no bytecode.
+  `docs/build-system.md` shows what a consumer writes and how it computes a
+  release's addresses. The move changes no bytecode.
+- On a live network these contracts are deployed from a release of this
+  repository, and a consumer is expected to bind to that deployment rather
+  than broadcast them from its own build, as the consensus contracts'
+  deployment did while it lived here. A compiler option on the command line
+  or in the environment moves every address without an error, so a
+  broadcast from a drifted build deploys a second set of contracts.
+  `docs/build-system.md` ("Deployment generations") has the reasoning and
+  what a consumer can check by itself.
 - `Gas.WIN_LEAF_MATCH` keeps its value, 5,536,000, and is now stated as the
   tournament's own leaf-proof work plus an allowance for the data provider's
   call: 2,081,000 gas at an input of 65,536 bytes (`LeafProofEnvelope` in
