@@ -136,6 +136,8 @@ moves several pins together; `docs/build-system.md` lists them.
 - `src/arbitration-config/` owns the checked-in canonical parameter table and
   provider.
 - `src/state-transition/` adapts leaf proof verification.
+  `ICartesiStateTransition` declares what a client reads of the adapter: the
+  two getters that identify the machine it verifies, and its errors.
 - `src/ITournament.sol` defines the external behavior and compatibility
   surface, including the caller-facing clock and timeout contract.
 - Provider and factory interfaces define their external compatibility surfaces.

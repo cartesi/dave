@@ -59,9 +59,10 @@ provider. The adapter also publishes two values of the machine generation it
 verifies, both taken from solidity-step's `EmulatorConstants` rather than
 pinned locally: `CM_MARCHID`, which step generates from the Cartesi Machine
 release it targets, and `UARCH_PRISTINE_STATE_HASH`, the pristine uarch hash
-that every uarch reset restores. They are there for a claimer to compare
-with its own emulator before joining: a client built for another machine
-generation builds another commitment.
+that every uarch reset restores. `ICartesiStateTransition` declares both, so
+a client binds them from the interface. They are there for a claimer to
+compare with its own emulator before joining: a client built for another
+machine generation builds another commitment.
 
 ## The leaf sequence
 
