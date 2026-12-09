@@ -79,7 +79,9 @@ here.
   Sepolia) and `-deployment-addresses-experimental.tar.gz` (the other
   registered chains). They were named `cartesi-rollups-prt-<version>-...`,
   the first one `-contract-artifacts`, and held the consensus contracts as
-  well.
+  well. Inside the first archive the compiler output is now the top-level
+  `out/`, where it was `prt/contracts/out/`; the two address archives keep
+  their top-level `deployments/`.
 - No devnet state (the `-anvil-` asset) and no node binary is published from
   this repository.
 
@@ -93,15 +95,26 @@ here.
   the installed emulator.
 - An installed emulator release is a requirement, in place of the emulator
   submodule, the Rust toolchain and the machine bindings. `just setup` and
-  then `just check` is the whole gate, and CI runs those two recipes.
+  then `just check` is the whole local gate, and CI's test job runs those
+  two recipes.
 - `BaseDeploymentScript` only writes address files now. Its
   `_importDeployments` and `_loadDeployment` left with their one caller, the
   consensus contracts' deployment script; a script that needs these addresses
   reads `deployments/<chain-id>/<contract>.txt` with its own code.
-- The recipes are the root justfile's: `just test-disputes`, `test-stf`,
-  `test-stf-fuzzy`, `test-gas`, `measure-gas`, `compatibility-hashes`, where
-  they were `prt-contracts::` module recipes or carried a `prt` in their
-  name.
+- The recipes are the root justfile's. Every `prt-contracts::` module
+  recipe is a root recipe of the same name (`just test-disputes`,
+  `test-stf`, `install-deps`, `compatibility-hashes` and the rest), but for
+  `build-smart-contracts`, folded into `build`, and `bind` and `bind-force`,
+  gone with the crate below. The root's `test-prt-gas` and
+  `measure-prt-gas` are `test-gas` and `measure-gas`, and `test-all` now
+  runs the gas witnesses with the other three suites.
+- The Rust bindings crate of these contracts (`cartesi-prt-contracts`,
+  `prt/contracts/bindings-rs`) is deleted. Its one user in this repository
+  was the node.
+- The three-level devnet script is `script/DevnetGeometryDeployment.s.sol`,
+  where it was under `prt/contracts/test/devnet/`, and the geometry
+  benchmark is `script/measure_constants/`, where it was
+  `prt/measure_constants/`.
 - The node's documents and the echo and stress machine images left this
   repository with the node. The end-to-end tests, the Lua client they ran
   the node against and the honeypot image they used are deleted, and no
