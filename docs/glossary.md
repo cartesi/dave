@@ -122,9 +122,9 @@ level. Terms marked (code) appear verbatim in the contracts' identifiers.
   child return refills its winner only within that envelope.
 - commitmentBudget (T): time granted to build one inner tournament's
   commitment, the same at every inner level. It belongs with the tournament
-  geometry, which is only valid for the `T` it was generated against; a parent
-  refills the winner its child returns by up to `T + 2G` (build, join,
-  propagation).
+  geometry, which is only valid for a `T` at least the one it was generated
+  against; a parent refills the winner its child returns by up to `T + 2G`
+  (build, join, propagation).
 - win by timeout / eliminate by timeout: resolving a match when one (or
   both) clocks run out.
 - elimination (garbage collection in the review records): permissionlessly

@@ -837,7 +837,8 @@ allowance, with `responseBudget = G` and
 censorship budget `C`, `G = 5 minutes`, and `T`, which belongs with the
 tournament geometry, since a generated geometry is only valid for a `T` at
 least the one it was generated against. `ArbitrationConstants.COMMITMENT_BUDGET`
-is 120 minutes, double the 60 the canonical two-level table was derived at.
+is 120 minutes, double the 60 at which the recorded measurement derives the
+canonical two-level table (dimensioning.md says where the table came from).
 The devnet deployment keeps a three-level test table, with
 clocks of its own stated in blocks, 25 to land an action and 150 to build
 (`DevnetGeometryDeployment`). A devnet has no block time of its own, so the
