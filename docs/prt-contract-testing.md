@@ -33,8 +33,8 @@ just test-stf-fuzzy
 witnesses. `just test-disputes` runs the Tournament-only ones too, and the
 reference provider's own test, since none of them is an `*FfiTest`; only the
 leaf-proof witnesses need `test-gas`. `just test-all` combines the dispute, state-transition and gas
-gates, and `just check`, which CI runs, adds formatting, the Lua lint and the
-build tooling's own tests.
+gates, and `just check`, which CI runs, adds formatting, the license header
+check, the Lua lint and the build tooling's own tests.
 The witnesses are one-sided: a pass means
 every allocation still covers its witnesses. Moving a constant has stricter
 toolchain and clean-tree requirements; follow

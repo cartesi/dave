@@ -263,8 +263,8 @@ When a build or test fails mysteriously, run `just doctor` before debugging.
 
 `test-stf`, `test-stf-fuzzy`, and `test-gas` need FFI, the emulator, and the
 yield machine image (`just programs::build-yield`, part of `just setup`).
-`just test-all` runs the four suites; `just check` adds formatting, the Lua
-lint, and the build-tooling tests.
+`just test-all` runs the four suites; `just check` adds formatting, the
+license header check, the Lua lint, and the build-tooling tests.
 
 For long commands, prefer `just logged <file> <cmd...>`: it writes the full
 output to the file and reports the TRUE exit code. Piping through

@@ -124,6 +124,10 @@ fmt:
 check-fmt:
     forge fmt --check
 
+# check that every Solidity file declares the plain Apache-2.0 SPDX identifier
+check-solidity-license:
+    ./script/check-solidity-license.sh
+
 # lint the emulator wrappers of the step suites and the geometry benchmark
 lint-lua:
     luacheck test/step script/measure_constants/measure.lua
@@ -134,8 +138,8 @@ test-build-tooling:
     ./script/tests/solc-linux-arm64.sh
 
 # CI runs these same recipes; if you are about to commit, run this.
-# the pre-commit gate: formatting, lints, tooling tests and every suite
-check: check-fmt lint-lua test-build-tooling test-all
+# the pre-commit gate: formatting, headers, lints, tooling tests, every suite
+check: check-fmt check-solidity-license lint-lua test-build-tooling test-all
 
 # print wire-compatibility and deployment-impact fingerprints
 compatibility-hashes:

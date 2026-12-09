@@ -268,11 +268,14 @@ Collected from real incidents in this tree:
 ## Validation
 
 `just check` is the pre-commit gate and the whole of it: the Solidity format
-check, luacheck over the proof wrappers and the benchmark's script, the
-build tooling's own tests, and every suite (disputes, state transition and
-its fuzz cases, gas witnesses). The state-transition and gas suites need
-the emulator and the yield image, which `just setup` prepares. Run `just doctor`
-before debugging a mysterious failure, especially in a fresh worktree.
+check, the license header check (every tracked Solidity file carries the
+plain `Apache-2.0` SPDX identifier, which the compiler copies into the
+contract metadata), luacheck over the proof wrappers and the benchmark's
+script, the build tooling's own tests, and every suite (disputes, state
+transition and its fuzz cases, gas witnesses). The state-transition and gas
+suites need the emulator and the yield image, which `just setup` prepares.
+Run `just doctor` before debugging a mysterious failure, especially in a
+fresh worktree.
 
 ## CI
 
