@@ -7,10 +7,12 @@ library ArbitrationConstants {
     uint64 constant LEVELS = 2;
 
     /// @notice Wall-clock seconds granted to build one inner tournament's
-    /// commitment, the same at every inner level. The table is the 60-minute
-    /// derivation in docs/measurements/constants.md (the node's bulk leaf
-    /// path, hardware slack 2), deployed with 120 minutes for double slack.
-    /// A table is only valid for a budget at least the one it was derived at.
+    /// commitment, the same at every inner level. A table holds only for a
+    /// budget at least the one it is derived at. The measurement recorded in
+    /// docs/measurements/constants.md (the node's bulk leaf path, hardware
+    /// slack 2) derives this table at 60 minutes, so 120 is double slack.
+    /// That record is a check of the table, not its source:
+    /// docs/dimensioning.md says where the table came from.
     uint64 constant COMMITMENT_BUDGET = 120 minutes;
 
     /// @return base-2 stride between adjacent commitment leaves at `level`

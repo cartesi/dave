@@ -44,11 +44,6 @@ carry no backlog (reviews/README.md).
 
 ## Contracts and assurance
 
-- Correct the NatSpec of `COMMITMENT_BUDGET` in `ArbitrationConstants.sol`,
-  which still calls the table the record's 60-minute derivation (the
-  documents were corrected in 2026-12). A comment under `src/` moves the
-  provider's and the factory's addresses, so it goes with the next change
-  that moves them. (dimensioning.md)
 - Review the honest-survival argument (dimensioning.md, "Honest survival
   under the budgets") by someone other than its author, and decide whether
   the searches gate the external audit or are handed over as evidence. The
