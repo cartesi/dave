@@ -529,9 +529,10 @@ What would reopen it: a deployment with real value whose `C` is hours
 rather than days; measurements showing a client's proof and claim together
 approach `G`; a way to stage occurrences for less than a bond each (a
 sub-`G` clock without a late join, or parking without a holder); a
-reference price that falls below this one; or a redesign of the leaf phase
-for another reason, where the single-turn leaf is the form that has no
-handover. On the devnet kind (`C = 0`) the trace needs the correct side
+reference price that rises to the handover's, which would leave the
+handover the cheapest loss the model accepts; or a redesign of the leaf
+phase for another reason, where the single-turn leaf is the form that has
+no handover. On the devnet kind (`C = 0`) the trace needs the correct side
 nearly `G` late twice in a row, which a local chain does not produce.
 
 A non-leaf match resolves when its linked child finishes:

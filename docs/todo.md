@@ -22,7 +22,15 @@ carry no backlog (reviews/README.md).
   and the price follows from the next wall: the drain (up to 2^24 inputs'
   time, up to 4.4 days of a week at those figures) combined with other
   delays, or the snapshot disk. What it can move here is `C`, and with it
-  the root allowance.
+  the root allowance. The handover is weighed against this price too
+  (dispute-game.md, "Why the handover stays"): a price that rises to the
+  handover's leaves the handover the cheapest loss. A lead: at 10 gwei the
+  top of the stated range, 1,300 ETH, already passes the handover's floor
+  of 1,100 ETH, though not the 3,400 ETH of three bonds an occurrence. A
+  lead against it: the floor prices every occurrence at one leaf bond,
+  which is the first occurrence of a leaf tournament, and a fresh leaf
+  tournament also costs the root bond of the match above it, which would
+  put the floor near 1,900 ETH.
   (dimensioning.md, "One delay ledger, one reference price")
 
 ## Upstream (Cartesi Machine, arm's length: nothing waits on it)
