@@ -19,6 +19,7 @@ import {Memory} from "step/src/Memory.sol";
 
 import {IDataProvider} from "src/IDataProvider.sol";
 import {CartesiStateTransition} from "src/state-transition/CartesiStateTransition.sol";
+import {ICartesiStateTransition} from "src/state-transition/ICartesiStateTransition.sol";
 
 import {Util} from "./Util.sol";
 
@@ -226,7 +227,7 @@ contract StateTransitionTest is Util {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InvalidAccessLogProofLength.selector,
+                ICartesiStateTransition.InvalidAccessLogProofLength.selector,
                 proof.length,
                 proof.length + 1
             )
@@ -258,7 +259,7 @@ contract StateTransitionTest is Util {
     function testTransitionRejectsFirstCounterAfterEpoch() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.CounterOutsideEpoch.selector,
+                ICartesiStateTransition.CounterOutsideEpoch.selector,
                 EPOCH_RULER_SPAN
             )
         );
@@ -280,7 +281,7 @@ contract StateTransitionTest is Util {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.CounterOutsideEpoch.selector,
+                ICartesiStateTransition.CounterOutsideEpoch.selector,
                 EPOCH_RULER_SPAN
             )
         );
@@ -295,7 +296,7 @@ contract StateTransitionTest is Util {
     function testTransitionRejectsUint256MaxCounter() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.CounterOutsideEpoch.selector,
+                ICartesiStateTransition.CounterOutsideEpoch.selector,
                 type(uint256).max
             )
         );
@@ -310,7 +311,7 @@ contract StateTransitionTest is Util {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InvalidAccessLogProofLength.selector,
+                ICartesiStateTransition.InvalidAccessLogProofLength.selector,
                 proof.length,
                 proofWithTrailingByte.length
             )
@@ -332,7 +333,7 @@ contract StateTransitionTest is Util {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InvalidAccessLogProofLength.selector,
+                ICartesiStateTransition.InvalidAccessLogProofLength.selector,
                 proof.length,
                 truncatedProof.length
             )
@@ -364,7 +365,7 @@ contract StateTransitionTest is Util {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InvalidAccessLogProofLength.selector,
+                ICartesiStateTransition.InvalidAccessLogProofLength.selector,
                 stepProof.length,
                 stepProof.length + 1
             )
@@ -437,7 +438,7 @@ contract StateTransitionTest is Util {
         vm.mockCall(address(provider), providerCall, abi.encode(bytes32(0)));
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InputBytesWithoutInput.selector,
+                ICartesiStateTransition.InputBytesWithoutInput.selector,
                 uint64(input.length)
             )
         );
@@ -466,7 +467,7 @@ contract StateTransitionTest is Util {
         );
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InputBytesWithoutInput.selector,
+                ICartesiStateTransition.InputBytesWithoutInput.selector,
                 uint64(paddingLength)
             )
         );
@@ -491,7 +492,7 @@ contract StateTransitionTest is Util {
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                CartesiStateTransition.InputBytesWithoutInput.selector,
+                ICartesiStateTransition.InputBytesWithoutInput.selector,
                 uint64(1)
             )
         );
