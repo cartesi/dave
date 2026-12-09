@@ -205,6 +205,11 @@ validator client is a pull request in each of three repositories, with a
 tag here and a rollups-contracts release before the client can compile
 against it.
 
+What a consumer does on its side is the consumer's to say. The sling node's
+steps for running against a rollups-contracts tree that no release carries
+are in the sequencer repository (`sling/docs/test-harness.md`, "Against
+unreleased contracts").
+
 ## Emulator and step versions
 
 solidity-step is generated from one emulator release, and the two must
