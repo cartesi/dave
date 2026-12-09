@@ -20,8 +20,8 @@ After editing, before declaring done:
 1. Re-run `just compatibility-hashes` and inspect EVERY difference against
    the change's intent. Hashes are comparison aids, not approval to update a
    snapshot mechanically.
-2. Run the gate: `just check-fmt` and `just test-all` (or the focused
-   suites `AGENTS.md` lists).
+2. Run the gate, `just check`: it is what CI runs. The focused suites
+   `AGENTS.md` lists are for iterating, not for declaring done.
 3. Match the change to its required extra evidence (from `AGENTS.md`):
    Clock changes need the one-clock tests, the MatchClocks matrix, and
    Tournament composition; Match changes need white-box representation tests
