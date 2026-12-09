@@ -29,25 +29,20 @@ import {UArchReset} from "step/src/UArchReset.sol";
 import {UArchStep} from "step/src/UArchStep.sol";
 
 import {IDataProvider} from "prt-contracts/IDataProvider.sol";
-import {IStateTransition} from "prt-contracts/IStateTransition.sol";
+import {ICartesiStateTransition} from "prt-contracts/state-transition/ICartesiStateTransition.sol";
 
-contract CartesiStateTransition is IStateTransition {
-    /// @notice Cartesi Machine architecture ID qualified by this transition.
+contract CartesiStateTransition is ICartesiStateTransition {
+    /// @inheritdoc ICartesiStateTransition
     /// @dev solidity-step's, generated from the emulator release it targets.
-    uint64 public constant CM_MARCHID = EmulatorConstants.CM_MARCHID;
+    uint64 public constant override CM_MARCHID = EmulatorConstants.CM_MARCHID;
 
-    /// @notice Hash of the pristine uarch state that every uarch reset
-    /// restores in this verifier.
+    /// @inheritdoc ICartesiStateTransition
     /// @dev A compiled verifier constant, published so a claimer can compare
     /// it with its own emulator before joining, as with `CM_MARCHID`.
-    bytes32 public constant UARCH_PRISTINE_STATE_HASH =
+    bytes32 public constant override UARCH_PRISTINE_STATE_HASH =
         EmulatorConstants.UARCH_PRISTINE_STATE_HASH;
 
     using SafeCast for uint256;
-
-    error CounterOutsideEpoch(uint256 counter);
-    error InvalidAccessLogProofLength(uint256 consumed, uint256 provided);
-    error InputBytesWithoutInput(uint64 inputLength);
 
     uint64 constant LOG2_INPUT_WINDOW_SPAN =
         EmulatorConstants.ROLLUP_LOG2_MAX_MCYCLES_PER_ADVANCE_STATE
