@@ -84,7 +84,9 @@ A consumer with `auto_detect_remappings = false` also writes PRT's own
 import prefixes, since Foundry does not read a dependency's remappings
 then: `prt-contracts/` to the installed copy's `src/`, and the `step/` and
 OpenZeppelin prefixes of this project's `foundry.toml` to the directories
-under the installed copy's `dependencies/`.
+under the installed copy's `dependencies/`. One that imports
+`test/fixtures/` also needs the `forge-std-1.9.6/` prefix
+`TournamentInspector.sol` imports, to a forge-std of that version.
 
 To compile PRT's contracts under the profile they were released with, a
 consumer runs the scripts from the installed copy
@@ -197,8 +199,9 @@ let the next repository start before the one above it has released:
   consumer's release.
 - Once the change has merged, a pre-release tag here is what a consumer
   pins to release on it. The workflow runs on every `v*` tag and, after
-  the test job passes, uploads the archives to the GitHub release of that
-  tag. It does not create the release: one must exist for the tag by then.
+  the test job and the deployment simulation pass, uploads the archives to
+  the GitHub release of that tag. It does not create the release: one must
+  exist for the tag by then.
 
 The price is the order itself. A change that crosses the contracts and a
 validator client is a pull request in each of three repositories, with a

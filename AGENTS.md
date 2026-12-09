@@ -60,8 +60,9 @@ a rollups-contracts release and reach this repository's release through it.
   gives the order and what it costs.
 - Three files of `test/fixtures/` are owed to them as an interface is,
   because the consensus contracts' tests import them (as of 2026-12):
-  `ReferenceProvider.sol` for `LeafProofEnvelope`, whose two numbers the
-  security statement cites (`docs/dispute-game.md`),
+  `ReferenceProvider.sol` for `LeafProofEnvelope`, whose input size the
+  security statement cites (`docs/dispute-game.md`) and whose gas allowance
+  the calibration runbook holds a data provider to,
   `TableTournamentParametersProvider.sol`, and `TournamentInspector.sol`. A
   change to one is a changelog entry, and whatever a release ships keeps
   `test/fixtures/`.
