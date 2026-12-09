@@ -78,7 +78,7 @@ here.
 - The state-transition suites and the leaf-proof gas witnesses take their
   proofs from the Cartesi Machine emulator alone: its CLI
   (`--log-state-transition`) where the CLI can run the case, its Lua module
-  where it cannot (`test/step/`). The Lua client that built them left.
+  where it cannot (`test/step/`). The Lua client that built them is deleted.
   `EmulatorConstantsFfiTest` holds every constant solidity-step generates to
   the installed emulator.
 - An installed emulator release is a requirement, in place of the emulator
@@ -92,10 +92,13 @@ here.
   `test-stf-fuzzy`, `test-gas`, `measure-gas`, `compatibility-hashes`, where
   they were `prt-contracts::` module recipes or carried a `prt` in their
   name.
-- The node's documents, the end-to-end tests, the Lua client, and the echo,
-  stress and honeypot machine images left this repository. The documents
-  that stay state what the contracts define and what they assume of a
-  participant; `AGENTS.md` says how a change here reaches a consumer.
+- The node's documents and the echo and stress machine images left this
+  repository with the node. The end-to-end tests, the Lua client they ran
+  the node against and the honeypot image they used are deleted, and no
+  repository carries them: the node is tested end to end where it lives
+  (the sequencer repository, `sling/e2e`). The documents that stay state
+  what the contracts define and what they assume of a participant;
+  `AGENTS.md` says how a change here reaches a consumer.
 
 ## v3.0.0-beta.1
 
