@@ -16,12 +16,22 @@ here.
   tag, the commit the submodule pinned, where it was a path outside the
   Foundry project. The compiler records the remappings in each contract's
   metadata, and the metadata's hash ends the creation bytecode an address is
-  derived from, so the new `step/` remapping moves every contract. A
-  reworded comment in `Gas.sol` moves `Tournament` and
-  `MultiLevelTournamentFactory` for the same reason. Without the metadata
-  hash, the creation bytecode of all sixteen contracts under `src/` is what
-  it was. The addresses to use are in this release's deployment-address
-  assets.
+  derived from, so the new `step/` remapping moves every contract. So does
+  the license header of every Solidity file, now the plain
+  `SPDX-License-Identifier: Apache-2.0`: the compiler copies the identifier
+  into the metadata, where the old `(see LICENSE)` suffix named no SPDX
+  license. Two reworded comments (`Gas.sol`, `ArbitrationConstants.sol`)
+  and the interface of the next entry move the contracts that compile them
+  for the same reason. Without the metadata hash, the creation bytecode of
+  all sixteen contracts and libraries under `src/` is what it was. The
+  addresses to use are in this release's deployment-address assets.
+- `ICartesiStateTransition` (`src/state-transition/`) declares what
+  `CartesiStateTransition` exposes besides `transitionState`: the getters
+  `CM_MARCHID` and `UARCH_PRISTINE_STATE_HASH`, and the errors
+  `CounterOutsideEpoch`, `InvalidAccessLogProofLength` and
+  `InputBytesWithoutInput`. The contract implements it, and its ABI and its
+  code are what they were, so a client that declared these by hand can bind
+  the interface instead. It carries no version getter.
 - The Foundry project is at the repository root (`src/`, `script/`, `test/`,
   `foundry.toml`), where it was under `prt/contracts/`. Another Foundry
   project can take this repository as a Soldeer git dependency pinned to a
