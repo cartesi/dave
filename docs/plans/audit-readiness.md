@@ -42,8 +42,9 @@ and `script/DevnetGeometryDeployment.s.sol`, a devnet-only script behind a
   canonical provider's own rows at Ethereum's 12 s blocks, with one week of
   censorship and with none, where the root allowance must hold exactly the
   pending delegations, so its refill check runs with the real `T`;
-  `testCanonicalProviderRowsAndTiling` compares the provider with
-  `ClockBudgets` itself. What a wrong table costs: a root allowance short
+  `testCanonicalProviderRowsAndTiling`
+  (`test/config/CanonicalTournamentGeometry.t.sol`) compares the provider
+  with `ClockBudgets` itself. What a wrong table costs: a root allowance short
   by one refill is a fixed loss of `T + 2G` (tolerance falls from `C` to
   `C - (T + 2G)`), decisive only near `C = 0`; one short by the in-flight
   inclusion is a fixed loss of `G`, which at one level was the whole margin

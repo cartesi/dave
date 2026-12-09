@@ -65,8 +65,9 @@ its first pairing (`Match.create`). Zero-height rejection is enforced only
 by the pre-deployment test gate
 (`test/fixtures/TournamentParameterTableValidator.sol`, run on the canonical
 table by `test/config/TournamentParameterTableValidator.t.sol` and on every
-test table by `test/fixtures/TableTournamentParametersProvider.sol`), which
-must be pointed at any new table before it ships.
+table built through `test/fixtures/TableTournamentParametersProvider.sol`;
+a suite that declares its own provider, as several do, does not pass
+through it), which must be pointed at any new table before it ships.
 
 ## Tournament-wide reserve proof
 
