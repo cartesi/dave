@@ -78,8 +78,10 @@ carry no backlog (reviews/README.md).
   does not depend on where the proof came from.
   (prt-contract-testing.md, "State-transition boundary")
 - Name the error in the mutation, truncation and replay tests on emulator
-  proofs, which expect any revert. It takes a decision first: most of those
-  errors are revert strings of the pinned step library. (same section)
+  proofs, which expect any revert. The adapter's own errors can be named
+  through `ICartesiStateTransition`; for the others it takes a decision
+  first, since most are revert strings of the pinned step library.
+  (same section)
 - Assert `WrongNodesForStep` in a current suite, on an injected geometry:
   one test. Only the historical three-level characterization holds it
   today, with the state transition mocked. (same section)

@@ -320,9 +320,13 @@ to-do item (todo.md, "Contracts and assurance"):
 - The mutation, truncation and replay tests on emulator proofs
   (`test/StateTransitionFfi.t.sol`) and the cross-branch probe of
   `test/TournamentStateTransitionExtremesFfi.t.sol` expect a revert without
-  naming it. They hold that the adapter refuses, not why: a revert for
-  another reason (a panic, a harness fault) would pass. Naming the errors
-  needs each case's error established first, and most are revert strings of
+  naming it; one, the corrupted input payload, names the test provider's
+  `InputMismatch`. They hold that the adapter refuses, not why: a revert
+  for another reason (a panic, a harness fault) would pass. Naming the
+  errors needs each case's error established first. The adapter's own three
+  are declared in `ICartesiStateTransition` and a test names them through
+  it (`test/StateTransition.t.sol` does), since an inherited error cannot
+  be named through the contract. Most of the others are revert strings of
   the pinned step library, so pinning them ties these suites to its wording
   at every bump.
 - `WrongNodesForStep` is asserted only in
