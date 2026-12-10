@@ -178,11 +178,35 @@ computes four other addresses, and broadcasting it deploys a second PRT
 there without an error. A consumer that only computes the addresses can
 check itself, since code at a CREATE2 address means that exact initcode was
 deployed: either its build agrees with what is on the chain, or it finds no
-code. What it cannot check is that those bytes are a release's. That link
-is the address verification against the release asset, which the deployment
-runbook owes (todo.md). This reopens if a consumer must deploy PRT on a
-chain this repository does not serve: it then needs the published addresses
-to compare with before it broadcasts.
+code. What it cannot check is that those bytes are a release's. This
+reopens if a consumer must deploy PRT on a chain this repository does not
+serve: it then needs the published addresses to compare with before it
+broadcasts.
+
+`script/deploy.sh` makes that link before anything is sent. A broadcast on
+any chain but the devnet's needs `PRT_RELEASE_ADDRESSES`: the `deployments`
+directory of the release's deployment-addresses asset, extracted outside
+the checkout. The script first runs the operator's own command with nothing
+sent, so that the build writes its addresses under the very arguments and
+environment of the broadcast, and it broadcasts only if each address is the
+release's. An equal address is the same initcode, so nothing else is
+compared: a `FOUNDRY_*` variable, a compiler option, an edited source or
+another toolchain is refused through what it does to the bytes, and one
+that leaves them alone is not refused. Observed at the pinned Foundry
+against a local node answering as Sepolia: `FOUNDRY_OPTIMIZER_RUNS=201` and
+`--evm-version cancun` each stop with no transaction sent, and the default
+build deploys the four contracts. A simulation and a devnet broadcast pass
+through as before.
+
+What the comparison does not guard. It catches our own mistake with a
+build and nothing adversarial: the reference is whatever the operator
+points at, so it is a release's only if it came from the release's assets
+(the script refuses the checkout's own `deployments`, which a build always
+agrees with). `--resume` sends the transactions an earlier run saved, and
+the comparison does not see them. A `forge script` run by hand, and a
+consumer's run from its installed copy, do not pass through it. And it
+says nothing after the fact: reading the chain for the release's code is
+the post-deploy check the runbook still owes (todo.md).
 
 ## A change that crosses the pin
 

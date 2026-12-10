@@ -113,10 +113,12 @@ check-solidity-license:
 lint-lua:
     luacheck test/step script/measure_constants/measure.lua
 
-# focused tests for the build tooling shell code (the prune and the solc check)
+# focused tests for the build tooling shell code (the prune, the solc check
+# and the deployment guard)
 test-build-tooling:
     ./script/tests/soldeer-prune.sh
     ./script/tests/solc-linux-arm64.sh
+    ./script/tests/deploy.sh
 
 # CI runs these same recipes; if you are about to commit, run this.
 # the pre-commit gate: formatting, headers, lints, tooling tests, every suite

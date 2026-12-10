@@ -65,26 +65,19 @@ carry no backlog (reviews/README.md).
 - Prepare the external contracts audit: scope, trust boundaries, non-claims,
   the plan's pre-audit items, freeze and audit identity.
   ([plans/audit-readiness.md](plans/audit-readiness.md))
-- Write a deployment runbook: chains, parameters, broadcast, address
-  verification against the release asset, post-deploy checks. A consumer is
-  expected to bind to the code at the addresses its own build computes and
-  not to deploy PRT, so this verification is the only link from the bytes
-  on a chain to a release. It also gives the order of a release, which is
-  written nowhere: the release pull request, the signed tag and the GitHub
-  release together (the upload job needs the release to exist), the
-  broadcast on each chain, the address comparison, and only then a
-  consumer's release, since a consumer that binds to this deployment cannot
-  deploy on a chain before the factory has code there. (build-system.md,
-  "Deployment generations" and "A change that crosses the pin";
-  plans/audit-readiness.md, pre-audit item 2)
-- Before the first live broadcast from this layout, have `script/deploy.sh`
-  refuse a drifted build, as `script/measure-prt-gas.sh` does for a
-  calibration: a Forge other than the pinned one, a `FOUNDRY_*` variable or
-  a compiler option on the command line, and a dirty tree. The wrappers
-  refuse none today (`FOUNDRY_OPTIMIZER_RUNS=201 ./script/deploy.sh
-  --chain-id 1` exits 0 with four other addresses), and a consumer run from
-  the same shell computes the same drifted addresses, so its own check
-  passes. (build-system.md, "Why the project is at the root")
+- Write a deployment runbook: chains, parameters, where the release's
+  address files come from for the comparison `script/deploy.sh` makes before
+  a broadcast, the broadcast, and post-deploy checks that read the chain. A
+  consumer is expected to bind to the code at the addresses its own build
+  computes and not to deploy PRT, so that comparison and those checks are
+  the only link from the bytes on a chain to a release. It also gives the
+  order of a release, which is written nowhere: the release pull request,
+  the signed tag and the GitHub release together (the upload job needs the
+  release to exist), the broadcast on each chain once the address assets are
+  up, the check of the chain, and only then a consumer's release, since a
+  consumer that binds to this deployment cannot deploy on a chain before the
+  factory has code there. (build-system.md, "Deployment generations" and "A
+  change that crosses the pin"; plans/audit-readiness.md, pre-audit item 2)
 - If a table with three or more levels leaves test-only use, retain an
   inner-elimination witness in a middle tournament.
   (runbooks/prt-refund-gas-calibration.md, section 3)
