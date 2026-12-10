@@ -93,7 +93,9 @@ consumer runs the scripts from the installed copy
 (`forge script --root dependencies/cartesi-prt-contracts-<v> ...`).
 Compiling PRT's sources under the consumer's own profile gives other
 bytecode and other addresses. Both scripts write each address as
-`deployments/<chain-id>/<contract>.txt` inside the installed copy:
+`deployments/<chain-id>/<contract>.txt` inside the installed copy, and beside
+it a `<contract>.json` with the address and the contract name, deprecated
+and kept for clients that still read it (`script/BaseDeploymentScript.sol`):
 
 - `DeploymentScript` deploys the canonical table: the state transition,
   `Tournament`, `CanonicalTournamentParametersProvider` and the factory.
