@@ -205,8 +205,10 @@ points at, so it is a release's only if it came from the release's assets
 agrees with). `--resume` sends the transactions an earlier run saved, and
 the comparison does not see them. A `forge script` run by hand, and a
 consumer's run from its installed copy, do not pass through it. And it
-says nothing after the fact: reading the chain for the release's code is
-the post-deploy check the runbook still owes (todo.md).
+says nothing after the fact: `runbooks/release.md` gives the order a
+release and its broadcast follow and ends at reading the chain for code,
+and the checks that compare that code with the release are still owed
+(todo.md).
 
 ## A change that crosses the pin
 
@@ -227,7 +229,8 @@ let the next repository start before the one above it has released:
   pins to release on it. The workflow runs on every `v*` tag and, after
   the test job and the deployment simulation pass, uploads the archives to
   the GitHub release of that tag. It does not create the release: one must
-  exist for the tag by then.
+  exist for the tag by then, as a draft (`runbooks/release.md` has the
+  order, from the signed tag to the broadcast).
 
 The price is the order itself. A change that crosses the contracts and a
 validator client is a pull request in each of three repositories, with a
@@ -328,7 +331,8 @@ or renamed here needs no change to the repository's settings: a job a merge
 should wait for goes in its `needs`. It runs always, because a job whose
 dependency failed is skipped, and GitHub counts a skipped required job as
 passed.
-On a tag, `publish-contracts` uploads its three archives to the release:
+On a tag, `publish-contracts` uploads its three archives to the release,
+a draft at that point (`runbooks/release.md`):
 the contract artifacts, the deployment addresses for Ethereum and Sepolia,
 and those for the experimental chains.
 

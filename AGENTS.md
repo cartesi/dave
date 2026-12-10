@@ -94,6 +94,7 @@ specialized living documents in addition, not instead:
 | Foundry tests or fixtures | [`docs/prt-contract-testing.md`](docs/prt-contract-testing.md) |
 | Commitment coordinates or machine spans | [`docs/computation-hash.md`](docs/computation-hash.md) |
 | Setup, dependencies, CI, emulator or step versions | [`docs/build-system.md`](docs/build-system.md) |
+| A release, or a broadcast on a live network | [`docs/runbooks/release.md`](docs/runbooks/release.md) |
 | Historical findings or refactor rationale | [`docs/reviews/`](docs/reviews/README.md) (frozen internal records, not specifications or third-party assurance) |
 
 `docs/glossary.md` holds the vocabulary, and `docs/todo.md` is the one live

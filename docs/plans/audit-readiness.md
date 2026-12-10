@@ -104,7 +104,7 @@ Each is a script, test, CI or docs change; all can land before the freeze.
    reserve) was fixed in `ClockBudgets`. The argument still awaits a
    reviewer other than its author, and whether that review gates the
    audit's start is open (todo.md).
-2. The deployment path, and a runbook it lacks. `script/deploy.sh` runs the
+2. The deployment path, and what its runbook lacks. `script/deploy.sh` runs the
    one Forge script, and before a broadcast off the devnet it compares the
    addresses the build computes with a release's (build-system.md,
    "Deployment generations", which also says what that does not guard);
@@ -114,9 +114,9 @@ Each is a script, test, CI or docs change; all can land before the freeze.
    CI only simulates deployment and publishes the addresses as release
    assets, one for Ethereum and Sepolia and one for the experimental chains
    (the `release-contracts` job of `.github/workflows/build.yml`).
-   `docs/runbooks/` holds only the gas runbook. Write a deployment runbook:
-   chains, parameters, taking the release's address files for that
-   comparison, broadcast, and post-deploy checks that read the deployment
+   `docs/runbooks/release.md` gives the order of a release and of its
+   broadcast, and stops at reading each address for code. Write the rest:
+   chains, parameters, and post-deploy checks that read the deployment
    itself (each address's code against the release asset, the factory's
    rows against the chain's registration, and the adapter's `CM_MARCHID`
    and `UARCH_PRISTINE_STATE_HASH` against the emulator release the

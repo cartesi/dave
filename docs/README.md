@@ -50,6 +50,9 @@ The contracts in depth:
 - [runbooks/prt-refund-gas-calibration.md](runbooks/prt-refund-gas-calibration.md)
   - the procedure for measuring action allocations and tracing their effect
   into bonds and addresses.
+- [runbooks/release.md](runbooks/release.md) - the order of a release and
+  of the live deployment after it: the signed tag, a draft release, CI's
+  archives, publication, the broadcast, the check of the chain.
 - [measurements/constants.md](measurements/constants.md) - a dated run of
   the node's measurement tool, which the deployed table is consistent with.
   It is not where the table came from.
