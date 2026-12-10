@@ -49,7 +49,7 @@ check() {
 check_toolchain() {
     local tool pin local_forge emulator_pin local_emulator
 
-    echo "toolchain (nix users: 'direnv allow' provides all of these)"
+    echo "toolchain"
     for tool in git just forge lua luacheck jq cartesi-machine \
         cartesi-machine-stored-hash curl sha256sum; do
         if command -v "$tool" >/dev/null; then
