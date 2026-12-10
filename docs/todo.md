@@ -110,6 +110,16 @@ carry no backlog (reviews/README.md).
   consumer, and they state its side, not this requirement.
   (dispute-game.md, "Security statement and assumptions")
 
+## Build tooling
+
+- With the next Foundry bump, delete `script/solc-linux-arm64.sh`, its test,
+  the `install-solc` recipe and its calls in `setup`, the doctor and the CI
+  action, as the script's own header says. It serves Linux arm64 without the
+  devshell, which no CI job has run since the node's arm64 build left, and
+  every solc bump has to move its version, build name and checksum too. A
+  lead to confirm at the bump: Foundry 1.7.0 is the first release whose svm
+  reads the official Linux arm64 list. (build-system.md, "The pieces")
+
 ## Decisions
 
 - The tournament events carry the match schedules, sealed divergences,
