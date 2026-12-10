@@ -40,6 +40,17 @@ toolchain and clean-tree requirements; follow
 [`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md). The dispute gate
 excludes the `*FfiTest` contracts deliberately.
 
+So `just test-disputes` alone does not gate a change to the adapter or to
+the refund. Without the emulator the suites hold the adapter's routing and
+the refund's algebra, and none of their tests replays a machine's proof:
+what the adapter hands the step, and what a proof's calldata costs, are
+held by the FFI recipes alone. Two one-line defects planted to check it
+(2026-12) passed every dispute test. The state the adapter records for a
+rejected input's rollback, swapped for another root, failed only in
+`test-stf` and the leaf-proof gas witnesses; the refund's calldata term,
+counted twice, failed only in those witnesses. A change to either runs
+`just test-all`.
+
 ## Directory ownership
 
 | Location | Responsibility |
