@@ -99,6 +99,16 @@ carry no backlog (reviews/README.md).
 - Assert `WrongNodesForStep` in a current suite, on an injected geometry:
   one test. Only the historical three-level characterization holds it
   today, with the state transition mocked. (same section)
+- State in one place what the creator of a root tournament must guarantee.
+  Today it is spread over dispute-game.md and the interfaces: a provider
+  that is binding, answers zero past the end and admits no input over the
+  envelope's size; a result taken only from a root winner; no bond recovery
+  on the consuming path. Two requirements are written nowhere here, a lead
+  to confirm while writing: that the initial hash is the agreed machine
+  state before the epoch, and that the provider's answers do not change
+  during a tournament's life. The consumer's documents left with the
+  consumer, and they state its side, not this requirement.
+  (dispute-game.md, "Security statement and assumptions")
 
 ## Decisions
 
