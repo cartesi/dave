@@ -322,6 +322,12 @@ per-chain scripts an operator runs, so those scripts stay the only chain
 lists; it runs on every workflow run (pull requests, pushes to `main` and
 `next/*`, and tags), which lets a change's addresses be compared before a
 release.
+A last job, `required`, needs those two and fails unless each succeeded. It
+is the one check the rule for `main` names (as of 2026-12), so a job added
+or renamed here needs no change to the repository's settings: a job a merge
+should wait for goes in its `needs`. It runs always, because a job whose
+dependency failed is skipped, and GitHub counts a skipped required job as
+passed.
 On a tag, `publish-contracts` uploads its three archives to the release:
 the contract artifacts, the deployment addresses for Ethereum and Sepolia,
 and those for the experimental chains.

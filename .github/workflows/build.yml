@@ -122,3 +122,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+
+  # The one check the repository's rules require, so that a job added or
+  # renamed here needs no change to those rules. It has to run always: a job
+  # whose dependency failed is skipped, and GitHub counts a skipped required
+  # job as passed, so without this a failed run would let a merge through.
+  required:
+    needs: [prt-contracts, release-contracts]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every needed job succeeded
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+        env:
+          NEEDS: ${{ toJSON(needs) }}
