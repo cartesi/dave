@@ -17,10 +17,11 @@ here.
   Foundry project. The compiler records the remappings in each contract's
   metadata, and the metadata's hash ends the creation bytecode an address is
   derived from, so the new `step/` remapping moves every contract. So does
-  the license header of every Solidity file, now the plain
-  `SPDX-License-Identifier: Apache-2.0`: the compiler copies the identifier
-  into the metadata, where the old `(see LICENSE)` suffix named no SPDX
-  license. Two reworded comments (`Gas.sol`, `ArbitrationConstants.sol`)
+  the license header, now the plain `SPDX-License-Identifier: Apache-2.0`
+  in every Solidity file: 21 of the 23 under `src/` carried a
+  `(see LICENSE)` suffix that named no SPDX license, the compiler copies
+  the identifier into the metadata, and every contract compiles at least one
+  of the 21. Two reworded comments (`Gas.sol`, `ArbitrationConstants.sol`)
   and the interface of the next entry move the contracts that compile them
   for the same reason. Without the metadata hash, the creation bytecode of
   all sixteen contracts and libraries under `src/` is what it was. The
