@@ -75,6 +75,14 @@ carry no backlog (reviews/README.md).
   deploy on a chain before the factory has code there. (build-system.md,
   "Deployment generations" and "A change that crosses the pin";
   plans/audit-readiness.md, pre-audit item 2)
+- Before the first live broadcast from this layout, have `script/deploy.sh`
+  refuse a drifted build, as `script/measure-prt-gas.sh` does for a
+  calibration: a Forge other than the pinned one, a `FOUNDRY_*` variable or
+  a compiler option on the command line, and a dirty tree. The wrappers
+  refuse none today (`FOUNDRY_OPTIMIZER_RUNS=201 ./script/deploy.sh
+  --chain-id 1` exits 0 with four other addresses), and a consumer run from
+  the same shell computes the same drifted addresses, so its own check
+  passes. (build-system.md, "Why the project is at the root")
 - If a table with three or more levels leaves test-only use, retain an
   inner-elimination witness in a middle tournament.
   (runbooks/prt-refund-gas-calibration.md, section 3)
