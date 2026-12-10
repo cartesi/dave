@@ -80,7 +80,14 @@ are the sling node's runner on emulator v0.22.0, on one macOS machine. On
 v0.23 the same runner on that machine measures 15 to 23 ms per input, under
 the threshold below, so the price is due its re-derivation, on the Linux
 measurement with the runner and a dispute sharing cores and the disk under
-pressure (todo.md).
+pressure (todo.md). The node's figures in this document are recorded with
+the node, in the sequencer repository: the whole times per input and the
+rates in `sling/docs/measurements/measurements.md` ("The runner per input"),
+what they are made of in `sling/docs/node-architecture.md` ("Storage"), and
+the node-versus-emulator measurement in
+`sling/docs/measurements/node-vs-emulator.md`. The v0.22.0 figure has no
+record of its own there; the architecture document keeps the largest part of
+it, a reload of about 130 ms.
 
 The input cap bounds what one seal owes the runner: at most `2^24 x t`, where
 `t` is the runner's whole time per input, the node's overhead plus the
@@ -97,9 +104,12 @@ days (63% of a week), and the runner executes about 44 such inputs a second
 where Ethereum carries at most about 165, so it does not keep up as
 they land there (a lead: gas limits move). A lead points the other way on
 Linux: the emulator team's XFS figures put an input on a fresh reflinked
-clone near 40 ms, over the threshold (todo.md). Below the threshold the
-reference price must be re-derived from the next wall, the drain combined with
-other delays or the snapshot disk, not re-measured (todo.md).
+clone near 40 ms, over the threshold (the lead, and the measurement that
+would settle it, are in the sequencer repository's
+`docs/review/register.md`, "Before a release that is audited"). Below the
+threshold the reference price must be re-derived from the next wall, the
+drain combined with other delays or the snapshot disk, not re-measured
+(todo.md).
 
 Inputs past the cap wait in order for later epochs. How far behind the runner
 is when a spill epoch seals is bounded by an argument, not by a measurement.
@@ -115,7 +125,7 @@ snapshot gaps leaves a tail shorter than the gap; with one input past the
 cap at a seal, that input waits for the next seal); and inputs keep
 arriving during the epoch, up to the block of the acceptance that seals it.
 Which side of either figure a deployment's `t` falls on waits for the
-Linux measurement (todo.md). The wait itself holds
+Linux measurement (the same register item). The wait itself holds
 no honest action past its `G`, so it draws nothing from `C`: it is application
 latency, which the model does not bound. Each full epoch ahead of an input
 delays its settlement by at least a root allowance (a week plus 140 minutes
