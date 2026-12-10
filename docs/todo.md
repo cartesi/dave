@@ -67,7 +67,13 @@ carry no backlog (reviews/README.md).
   verification against the release asset, post-deploy checks. A consumer is
   expected to bind to the code at the addresses its own build computes and
   not to deploy PRT, so this verification is the only link from the bytes
-  on a chain to a release. (build-system.md, "Deployment generations";
+  on a chain to a release. It also gives the order of a release, which is
+  written nowhere: the release pull request, the signed tag and the GitHub
+  release together (the upload job needs the release to exist), the
+  broadcast on each chain, the address comparison, and only then a
+  consumer's release, since a consumer that binds to this deployment cannot
+  deploy on a chain before the factory has code there. (build-system.md,
+  "Deployment generations" and "A change that crosses the pin";
   plans/audit-readiness.md, pre-audit item 2)
 - If a table with three or more levels leaves test-only use, retain an
   inner-elimination witness in a middle tournament.
