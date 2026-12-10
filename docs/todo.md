@@ -119,6 +119,16 @@ carry no backlog (reviews/README.md).
   every solc bump has to move its version, build name and checksum too. A
   lead to confirm at the bump: Foundry 1.7.0 is the first release whose svm
   reads the official Linux arm64 list. (build-system.md, "The pieces")
+- Weigh the dependency digest in `script/measure-prt-gas.sh`, and
+  `script/soldeer-prune.sh`, which exists to keep that digest stable,
+  against what `soldeer.lock` already holds. `forge soldeer install`
+  restores an edited dependency to the locked bytes (observed 2026-12 at
+  Foundry 1.5.1, on a registry dependency and on the git one), and the
+  measurement already refuses a dirty tree and records the lock's hash, so
+  a measurement that installs first may need neither. What the digest
+  catches today is a dependency edited by hand after the last install, and
+  it is one more value to recompute when a dependency moves.
+  (runbooks/prt-refund-gas-calibration.md, section 1)
 
 ## Decisions
 
