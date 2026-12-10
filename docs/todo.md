@@ -44,7 +44,9 @@ carry no backlog (reviews/README.md).
 - Ask for a CLI that delivers to a halted template with an input yield
   pending, as the step does (observed on v0.23.0: the CLI does not deliver,
   and the state after differs), so that the CLI can be the oracle for that
-  proof, which the suites construct for now.
+  proof, which the suites construct for now. Until then a commitment
+  follows the step at that leaf, not the CLI (computation-hash.md,
+  "Authority and oracles").
   (prt-contract-testing.md, "State-transition boundary")
 - Track the emulator's pull request 390 (cartesi/machine-emulator: a new
   pristine uarch hash and proof format) as its own coordinated generation.

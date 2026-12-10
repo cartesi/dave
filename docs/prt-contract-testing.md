@@ -287,7 +287,10 @@ it does not deliver to, and the step does; it refuses a uarch that is not
 reset; and it runs an epoch whole, so the budget cannot be shrunk between a
 delivery and the rejection. For those eight the vector states the rule the
 adapter is held to, on the module's primitives, and the CLI is not their
-oracle.
+oracle. At one of them, the halted machine with an accepted yield pending,
+the state after differs too and not only the proof: the adapter's state is
+the one a tournament enforces, and a commitment has to hold it
+(computation-hash.md, "Authority and oracles").
 
 `EmulatorConstantsFfiTest` holds every generated constant of the pinned step
 library to the installed emulator, so a pair of versions that do not

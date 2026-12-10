@@ -275,7 +275,9 @@ The step wins, and the case is a hand-built vector instead of a CLI answer
   states before and after agree, so the commitment does; the proof does not.
 - A template preset halted with an RX_ACCEPTED yield pending: the CLI does
   not deliver the input, where the step does, and the state after differs
-  (todo.md, Upstream).
+  (todo.md, Upstream). The step's state is the one a tournament enforces,
+  so a commitment has to hold it at that leaf: a client that takes the
+  state from the CLI's run there commits to a leaf no proof wins.
 
 Since v0.22 the emulator's collector and its CLI follow the step at both
 input-budget seams, and an oversized input is a no-op on both sides. Since
