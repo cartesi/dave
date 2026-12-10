@@ -88,6 +88,18 @@ carry no backlog (reviews/README.md).
 - If a table with three or more levels leaves test-only use, retain an
   inner-elimination witness in a middle tournament.
   (runbooks/prt-refund-gas-calibration.md, section 3)
+- Hold which leaf of a commitment is which machine state to the emulator.
+  The counter a leaf maps to is checked against the coordinate model of
+  `test/properties/AdapterComposition.t.sol`, and the commitments of the
+  suites on emulator proofs are built by the tests: the leaves a dispute
+  opens hold the emulator's states and the rest is filler. The emulator's
+  CLI computes a computation hash itself (`--mcycle-computation-hash`,
+  `--uarch-cycle-computation-hash`): build a leaf tournament's commitment
+  from it, seal it against one that differs at a single leaf, and win with
+  the CLI's proof for that position. What is missing is independence, not
+  sensitivity: a counter moved by one already fails the model. To find out
+  first: whether the CLI gives the leaves and siblings a seal needs, or the
+  root alone. (prt-contract-testing.md, "State-transition boundary")
 - Name the error in the mutation, truncation and replay tests on emulator
   proofs, which expect any revert. The adapter's own errors can be named
   through `ICartesiStateTransition`; for the others it takes a decision

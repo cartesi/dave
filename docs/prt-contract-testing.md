@@ -313,6 +313,14 @@ position-zero divergence on the plain-step branch, a child's last position,
 and a rejected-input closing, on both leaf heights and both orientations,
 asserting the counter by exact calldata and the branch by the provider call.
 
+Neither suite holds which leaf of a commitment is which machine state to
+the emulator. Their commitments are built by the tests, with the
+emulator's states at the leaves a dispute opens, and the counter a leaf
+maps to is checked against the coordinate model of
+`test/properties/AdapterComposition.t.sol`. The CLI computes computation
+hashes itself, so it could be that oracle; a to-do item (todo.md,
+"Contracts and assurance").
+
 Two limits of the evidence that a wrong leaf proof is refused, each a
 to-do item (todo.md, "Contracts and assurance"):
 
