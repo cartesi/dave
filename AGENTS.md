@@ -114,8 +114,13 @@ Instruction semantics are owned by solidity-step, a pinned dependency. The
 adapter (`src/state-transition/`) and its composition with `Tournament` are
 here, and the emulator is the oracle for that seam: the suites replay the
 proofs it logs through the adapter, and `EmulatorConstantsFfiTest` holds the
-step's generated constants to the installed emulator. A step or emulator bump
-moves several pins together; `docs/build-system.md` lists them.
+step's generated constants to the installed emulator. The exception is where
+the emulator's CLI cannot be asked, an input's first position on a machine
+that has already ended among them: there `test/step/constructed_proofs.lua`
+says which logs the position takes, the emulator's module is the oracle only
+for what each log holds, and the tests hold the adapter to its own rule
+(`docs/prt-contract-testing.md`, "State-transition boundary"). A step or
+emulator bump moves several pins together; `docs/build-system.md` lists them.
 
 ## Source map
 
@@ -238,7 +243,11 @@ Top/Middle/Bottom contracts.
   protocol guarantee.
 - State-transition changes must keep the emulator as the oracle for the
   adapter and define halt, exception, reset, and padding behavior before
-  contracts rely on them.
+  contracts rely on them. Where the tests pin the adapter's own rule because
+  the CLI logs otherwise, a disagreement is a question for the emulator's
+  maintainers (`docs/todo.md`, "Upstream"), not a reason to change the
+  adapter to match the CLI: what the adapter accepts is the proof format a
+  client has to produce.
 - Production bytecode changes change deployment identity and require regenerated
   deployment artifacts and CREATE2-derived addresses before release.
 
