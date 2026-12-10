@@ -66,6 +66,14 @@ a rollups-contracts release and reach this repository's release through it.
   `TableTournamentParametersProvider.sol`, and `TournamentInspector.sol`. A
   change to one is a changelog entry, and whatever a release ships keeps
   `test/fixtures/`.
+- The deployment scripts are owed the same way, because consumers run them
+  from the installed copy (as of 2026-12: the consensus contracts' Makefile,
+  to compute a live network's factory address and to deploy both devnets,
+  and the SDK image of prototyp3-dev/cartesapp): the script names
+  `DeploymentScript` and `DevnetGeometryDeploymentScript`, the latter's
+  entry point `runThreeLevel()`, and the files they write,
+  `deployments/<chain-id>/<Contract>.txt` with the deprecated `.json` beside
+  it. A rename of any of these is a changelog entry.
 - The documents here state what the contracts define and what they assume of
   a correct participant and of the application. How a client meets those
   assumptions is the client's document. A document here does not depend on a
