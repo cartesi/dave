@@ -13,12 +13,18 @@ this file is deleted.
 - The deployment scripts: `script/Deployment.s.sol` and
   `BaseDeploymentScript.sol`, with `deploy.sh`, `deploy-mainnets.sh`,
   `deploy-testnets.sh` and `deploy-experimental.sh`.
+- `LeafProofEnvelope` in `test/fixtures/ReferenceProvider.sol`, though it
+  sits under `test/`: its two constants are the input size the security
+  statement assumes (dispute-game.md, "Security statement and assumptions")
+  and the provider gas `Gas.WIN_LEAF_MATCH` is stated against. No contract
+  under `src/` imports it; the refund constant and that assumption are only
+  as good as the two numbers.
 - solidity-step (the generated Solidity uarch, v0.17, a Soldeer
   dependency), and the consumer that instantiates these tournaments
   (`DaveConsensus` and `DaveAppFactory`, in rollups-contracts): open, see
   "Open questions".
 
-Out of scope: everything under `test/`, including the test-only
+Out of scope: everything else under `test/`, including the test-only
 `TableTournamentParametersProvider` and `TournamentParameterTableValidator`;
 and `script/DevnetGeometryDeployment.s.sol`, a devnet-only script behind a
 `NotADevnet` guard.
