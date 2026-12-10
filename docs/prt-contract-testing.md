@@ -17,7 +17,6 @@ Run from the repository root:
 ```bash
 just test-disputes
 just test-gas
-just coverage
 ```
 
 The state-transition suites and the leaf-proof gas witnesses require FFI, the
@@ -38,8 +37,8 @@ check, the Lua lint and the build tooling's own tests.
 The witnesses are one-sided: a pass means
 every allocation still covers its witnesses. Moving a constant has stricter
 toolchain and clean-tree requirements; follow
-[`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md). The dispute gate and coverage
-exclude the `*FfiTest` contracts deliberately.
+[`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md). The dispute gate
+excludes the `*FfiTest` contracts deliberately.
 
 ## Directory ownership
 
@@ -82,7 +81,6 @@ Each layer has one job:
 | Characterization | Historical observable behavior | The desired semantics of new code |
 | Compatibility and impact checks | Wire ABI and clone encoding; storage and bytecode drift | Correctness, or a promise that internal layout and deployment identity remain unchanged |
 | Gas witnesses | Production refund-seam work for a declared execution envelope | Receipt gas or unbounded proof classes |
-| Coverage mapping | Production locations that deserve investigation | Semantic assurance or branch completeness |
 
 Do not use a higher test count as a substitute for independent oracles and
 failure-sensitive assertions.
@@ -351,16 +349,26 @@ companion traces that prove the intended operations executed.
 
 ## Coverage discipline
 
-Coverage instrumentation changes gas and cannot run the retained gas witnesses
-or exact refund-formula measurements faithfully. FFI and state-transition tests
-have separate execution requirements, and the slow stateful executors are owned
-by the ordinary dispute gate. Deterministic companion traces map their principal
-production paths.
+There is no coverage recipe. `forge coverage` needs `--ir-minimum` here, and
+at solc 0.8.38 that build stops on a stack-too-deep error in the test sources
+(observed 2026-12 at Foundry 1.5.1: in
+`test/accounting/ProductionReserveTwoLevel.t.sol`, and again elsewhere with
+that file left out of the build). The recipe this repository had could only
+fail, so it was removed. A build that compiles would bring one back: a later
+compiler or Foundry, or a coverage mode that does not need the IR pipeline.
 
-The coverage recipe uses IR-minimum mappings as a stack-depth workaround.
-Reported branch totals are directional and can disagree with demonstrably
-executing tests. Use uncovered lines and functions as investigation leads, not
-as a correctness score.
+A coverage run, by a recipe or by hand, leaves out what instrumentation
+falsifies. Instrumentation changes gas, so it cannot run the retained gas
+witnesses or the exact refund-formula measurements faithfully (`*GasTest`,
+`RefundFormulaTest`). FFI and state-transition tests have separate execution
+requirements (`*FfiTest`, `StateTransitionTest`), and the slow stateful
+executors (`TournamentLifecycle*InvariantTest`) are owned by the ordinary
+dispute gate; deterministic companion traces map their principal production
+paths.
+
+Branch totals under IR-minimum mappings are directional and can disagree with
+demonstrably executing tests. Use uncovered lines and functions as
+investigation leads, not as a correctness score.
 
 ## Compatibility and impact checks
 

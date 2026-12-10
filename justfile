@@ -85,25 +85,6 @@ test-gas:
 measure-gas:
     ./script/measure-prt-gas.sh
 
-# The stateful invariants run in test-disputes. Their deterministic companion
-# traces map the same production lifecycle without slow IR instrumentation.
-# summarize dispute-game coverage without instrumenting FFI or gas witnesses
-coverage:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    # Gas instrumentation changes the production gasleft quantity that the
-    # calibration and refund-formula suites are designed to observe.
-    excluded_contracts='.*(FfiTest|GasTest|RefundFormulaTest|StateTransitionTest|TournamentLifecycle.*InvariantTest)'
-    RUST_LOG="${COVERAGE_RUST_LOG:-error}" forge coverage \
-      --ir-minimum \
-      --fuzz-runs 256 \
-      --fuzz-seed 0x5eed \
-      --color never \
-      --no-match-contract "$excluded_contracts" \
-      --no-match-coverage \
-        "(^|/)(test|script|dependencies)(/|$)|(^|/)src/state-transition(/|$)" \
-      --report summary
-
 # replay proofs the emulator logs through the state-transition adapter
 test-stf:
     forge test --match-contract ".*FfiTest" --no-match-path "test/gas/*" \

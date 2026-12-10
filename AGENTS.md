@@ -275,7 +275,6 @@ just test-disputes    # every suite that needs no emulator
 just test-stf         # replay emulator proofs through the adapter
 just test-stf-fuzzy   # the fuzz cases of the same suites
 just test-gas         # refund-gas witnesses against the allocations
-just coverage         # investigative summary of the dispute suites
 just compatibility-hashes
 ```
 
@@ -299,9 +298,9 @@ with a reference data provider whose call costs a stated allowance
 held to that allowance by the project that owns it.
 
 The ordinary fuzz count is pinned in `foundry.toml`. Record seeds and overrides
-for deeper campaigns. Coverage excludes suites whose semantics or measured gas
-would be changed by instrumentation; its optimized-IR branch map is
-investigative, not a correctness claim.
+for deeper campaigns. There is no coverage recipe: the build `forge coverage`
+needs does not compile here (`docs/prt-contract-testing.md`, "Coverage
+discipline").
 
 ## Explicit non-claims
 

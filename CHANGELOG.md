@@ -104,8 +104,9 @@ here.
 - The recipes are the root justfile's. Every `prt-contracts::` module
   recipe is a root recipe of the same name (`just test-disputes`,
   `test-stf`, `install-deps`, `compatibility-hashes` and the rest), but for
-  `build-smart-contracts`, folded into `build`, and `bind` and `bind-force`,
-  gone with the crate below. The root's `test-prt-gas` and
+  `build-smart-contracts`, folded into `build`, `bind` and `bind-force`,
+  gone with the crate below, and `coverage`, removed because the build it
+  needs does not compile at solc 0.8.38. The root's `test-prt-gas` and
   `measure-prt-gas` are `test-gas` and `measure-gas`, and `test-all` now
   runs the gas witnesses with the other three suites.
 - The Rust bindings crate of these contracts (`cartesi-prt-contracts`,
