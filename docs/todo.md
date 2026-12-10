@@ -86,11 +86,6 @@ carry no backlog (reviews/README.md).
 - If a table with three or more levels leaves test-only use, retain an
   inner-elimination witness in a middle tournament.
   (runbooks/prt-refund-gas-calibration.md, section 3)
-- Submit the losing side of a leaf match with an emulator proof and assert
-  `WrongFinalState`: one call in `test/TournamentStateTransitionFfi.t.sol`.
-  Only a stub and a hand-built step hold it today; low, since the refusal
-  does not depend on where the proof came from.
-  (prt-contract-testing.md, "State-transition boundary")
 - Name the error in the mutation, truncation and replay tests on emulator
   proofs, which expect any revert. The adapter's own errors can be named
   through `ICartesiStateTransition`; for the others it takes a decision

@@ -101,6 +101,21 @@ contract TournamentStateTransitionFfiTest is StepProofs {
             new bytes32[](0)
         );
 
+        // The losing side submits the same proof first. The adapter returns
+        // the state the emulator logged, which commitment two does not hold
+        // at the contested leaf, so the tournament refuses the claim.
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ITournament.WrongFinalState.selector,
+                2,
+                Machine.Hash.wrap(nextState),
+                INCORRECT_STEP_STATE
+            )
+        );
+        tournament.winLeafMatch(
+            matchId, incorrectStepNode, incorrectFinalNode, stepProof
+        );
+
         vm.expectCall(
             address(provider),
             abi.encodeCall(

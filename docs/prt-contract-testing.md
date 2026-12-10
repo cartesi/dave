@@ -300,21 +300,19 @@ One composition test (`test/TournamentStateTransitionFfi.t.sol`) carries a
 canonical input-opening vector through the real leaf Tournament and `CartesiStateTransition` with a standalone
 `IDataProvider`. This pins the generic dispute seam without a consensus
 contract and without another expected-root implementation.
+It submits the same proof for the losing side first and names the refusal,
+`WrongFinalState` with the state the adapter computed and the one that side
+committed to: the bytes that win for one commitment are refused for the
+other.
 `test/TournamentStateTransitionExtremesFfi.t.sol` extends that seam to the capacity extremes: the epoch's
 last counter, the opening of the last input slot with and without an input, a
 position-zero divergence on the plain-step branch, a child's last position,
 and a rejected-input closing, on both leaf heights and both orientations,
 asserting the counter by exact calldata and the branch by the provider call.
 
-Three limits of the evidence that a wrong leaf proof is refused, each a
+Two limits of the evidence that a wrong leaf proof is refused, each a
 to-do item (todo.md, "Contracts and assurance"):
 
-- `WrongFinalState` is asserted where the step is a recording stub or the
-  hand-built identity step (`test/properties/AdapterComposition.t.sol`). The
-  suites on emulator proofs call `winLeafMatch` for the winning side alone.
-  The refusal is the Tournament's comparison after the adapter returns, so
-  where the proof came from cannot change it; what is missing is a test
-  that shows it on a machine's own proof.
 - The mutation, truncation and replay tests on emulator proofs
   (`test/StateTransitionFfi.t.sol`) and the cross-branch probe of
   `test/TournamentStateTransitionExtremesFfi.t.sol` expect a revert without
