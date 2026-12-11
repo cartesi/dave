@@ -151,8 +151,9 @@ event, but the complete-call diagnostic does, and the transaction estimate
 built on it counts the intrinsic cost twice. Observed at the move from
 Foundry 1.5.1 to 1.10.1, whose default is on: with isolation off every
 figure of the report was equal at the two releases; with it on the 35
-units were equal and each complete-call figure was larger by exactly the
-witness's legacy calldata intrinsic.
+units were equal and each complete-call figure was larger: for the 13 leaf
+witnesses by exactly the legacy calldata intrinsic they print, for the
+other 22, which print none, by 21,432 to 50,528 units.
 
 For exploratory work only:
 
