@@ -181,7 +181,8 @@ contract LeafPopulationDelayTest is Test {
         _join(fixture.tournament, fixture.two, CLAIMER_TWO);
         fixture.firstMatch = Match.Id(fixture.one.root(), fixture.two.root());
         assertTrue(
-            fixture.tournament.getMatch(fixture.firstMatch.hashFromId())
+            fixture.tournament
+                .getMatch(fixture.firstMatch.hashFromId())
                 .exists()
         );
         if (withThird) {
@@ -292,7 +293,8 @@ contract LeafPopulationDelayTest is Test {
         fixture.tournament.winMatchByTimeout(fixture.firstMatch, left, right);
 
         assertFalse(
-            fixture.tournament.getMatch(fixture.firstMatch.hashFromId())
+            fixture.tournament
+                .getMatch(fixture.firstMatch.hashFromId())
                 .exists()
         );
         _assertTopology(
@@ -338,7 +340,8 @@ contract LeafPopulationDelayTest is Test {
         fixture.tournament.winMatchByTimeout(fixture.firstMatch, left, right);
 
         assertFalse(
-            fixture.tournament.getMatch(fixture.firstMatch.hashFromId())
+            fixture.tournament
+                .getMatch(fixture.firstMatch.hashFromId())
                 .exists()
         );
         repaired = Match.Id(fixture.three.root(), fixture.one.root());

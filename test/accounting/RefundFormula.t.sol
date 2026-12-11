@@ -481,7 +481,8 @@ contract RefundFormulaTest is Test {
             assertEq(activeMatches, 1);
             assertTrue(
                 fixture.tournament
-                    .getMatch(fixture.repairedMatchId.hashFromId()).exists()
+                    .getMatch(fixture.repairedMatchId.hashFromId())
+                    .exists()
             );
             assertEq(fixture.tournament.getCommitmentJoinedCount(), 3);
             assertEq(fixture.tournament.getMatchCreatedCount(), 2);

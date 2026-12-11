@@ -157,7 +157,8 @@ contract ProductionReserveTwoLevelTest is TournamentDriver {
             if (i == j || !c.joined[i] || !c.joined[j]) {
                 continue;
             }
-            if (c.t.getMatch(matchId(c.trees[i], c.trees[j]).hashFromId())
+            if (c.t
+                    .getMatch(matchId(c.trees[i], c.trees[j]).hashFromId())
                     .exists()) {
                 return (true, i, j);
             }

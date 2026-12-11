@@ -94,7 +94,8 @@ contract SmallTwoLevelClaimsTest is Test {
                                 .eq(
                                     SmallTwoLevelClaims.childTree(
                                             claim, segment
-                                        ).root()
+                                        )
+                                        .root()
                                 )
                         );
                     }
@@ -132,7 +133,8 @@ contract SmallTwoLevelClaimsTest is Test {
         assertEq(parentPosition, 2);
         for (uint256 segment; segment < parentPosition; ++segment) {
             assertTrue(
-                SmallTwoLevelClaims.childTree(claimOne, segment).root()
+                SmallTwoLevelClaims.childTree(claimOne, segment)
+                    .root()
                     .eq(SmallTwoLevelClaims.childTree(claimTwo, segment).root())
             );
         }
@@ -146,7 +148,8 @@ contract SmallTwoLevelClaimsTest is Test {
             Machine.Hash.unwrap(childInitialTwo)
         );
         assertTrue(
-            Tree.Node.wrap(Machine.Hash.unwrap(childInitialOne))
+            Tree.Node
+                .wrap(Machine.Hash.unwrap(childInitialOne))
                 .eq(rootOne.leaf(parentPosition - 1))
         );
         assertEq(SmallTwoLevelClaims.childStartCycle(parentPosition), 8);

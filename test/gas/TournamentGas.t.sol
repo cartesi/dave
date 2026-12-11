@@ -339,8 +339,8 @@ abstract contract TournamentGasTest is Test, ConfigurableCommitmentFixture {
             childTournament.getCommitment(childLoserRoot);
         assertTrue(Clock.isRunning(loserClock));
         uint256 childMatchResolution = uint256(
-            Time.Instant.unwrap(loserClock.startInstant)
-        ) + Time.Duration.unwrap(loserClock.allowance) + TIMEOUT_OVERDUE;
+                Time.Instant.unwrap(loserClock.startInstant)
+            ) + Time.Duration.unwrap(loserClock.allowance) + TIMEOUT_OVERDUE;
         vm.roll(childMatchResolution);
         (Tree.Node left, Tree.Node right) = children(childWinner, LEAF_HEIGHT);
         childTournament.winMatchByTimeout(childMatchId, left, right);

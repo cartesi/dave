@@ -704,8 +704,10 @@ abstract contract AdversarialWalkBase is TournamentDriver {
         bytes32 expected = d == 0
             ? Machine.Hash
                 .unwrap(
-                    InspectableTournament(e.emitter).tournamentArguments()
-                        .commitmentArgs.initialHash
+                    InspectableTournament(e.emitter)
+                        .tournamentArguments()
+                        .commitmentArgs
+                        .initialHash
                 )
             : Tree.Node.unwrap(t1.leaf(d - 1));
         require(Machine.Hash.unwrap(agree) == expected, "leaf: agree state");

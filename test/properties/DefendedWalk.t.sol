@@ -173,8 +173,10 @@ contract DefendedWalkTest is AdversarialWalkBase, IStateTransition {
         bytes32 agree = d == 0
             ? Machine.Hash
                 .unwrap(
-                    InspectableTournament(t).tournamentArguments()
-                        .commitmentArgs.initialHash
+                    InspectableTournament(t)
+                        .tournamentArguments()
+                        .commitmentArgs
+                        .initialHash
                 )
             : Tree.Node.unwrap(a.leaf(d - 1));
         return
