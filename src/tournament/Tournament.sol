@@ -783,7 +783,8 @@ contract Tournament is ITournament, ERC165 {
                 result.pausedAllowance,
                 // The child's build, one inclusion for the join, and one for
                 // this propagation.
-                args.commitmentBudget.add(args.responseBudget)
+                args.commitmentBudget
+                    .add(args.responseBudget)
                     .add(args.responseBudget)
             )
         );

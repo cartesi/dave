@@ -68,12 +68,12 @@ library ClockBudgets {
         return Time.Duration
             .wrap(
                 Time.Duration
-                    .unwrap(
-                        _blocks(
-                            model.censorshipSeconds, model.blockMilliseconds
-                        )
-                    ) + 2 * Time.Duration.unwrap(responseBudget(model))
-                + (levels - 1) * Time.Duration.unwrap(refill(model))
+                        .unwrap(
+                            _blocks(
+                                model.censorshipSeconds, model.blockMilliseconds
+                            )
+                        ) + 2 * Time.Duration.unwrap(responseBudget(model))
+                    + (levels - 1) * Time.Duration.unwrap(refill(model))
             );
     }
 
