@@ -18,6 +18,7 @@
 # addresses would say nothing about the bytes sent. A second --broadcast does
 # that work through the comparison: the script deploys only where an address
 # has no code (script/BaseDeploymentScript.sol), so it sends what is missing.
+# Over a run that did not finish, forge takes it only with --start-fresh.
 #
 # The comparison catches our own mistake with a build and nothing else, and
 # a `forge script` run by hand does not pass through it.
@@ -39,7 +40,8 @@ fail() {
 }
 
 # The arguments without --broadcast are the same run with nothing sent;
-# --verify goes with it, since forge takes it only beside --broadcast.
+# --verify and --start-fresh go with it, since forge takes them only beside
+# --broadcast.
 sends=0
 resumes=0
 chain_id=
@@ -59,7 +61,7 @@ for arg in "$@"; do
             resumes=1
             continue
             ;;
-        --verify) continue ;;
+        --verify | --start-fresh) continue ;;
         --chain-id | --chain) value_is_chain=1 ;;
         --chain-id=* | --chain=*) chain_id=${arg#*=} ;;
     esac
@@ -78,7 +80,7 @@ esac
 
 if [ "$resumes" = 1 ]; then
     fail "--resume is refused on chain $chain_id: forge would send what an earlier run saved" \
-        'hint: run again with --broadcast and without --resume. The script' \
+        'hint: run again with --broadcast --start-fresh in its place. The script' \
         'deploys only where an address has no code, so it sends what is missing'
 fi
 

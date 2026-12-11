@@ -51,7 +51,8 @@ here.
   computes are a release's: set `PRT_RELEASE_ADDRESSES` to the `deployments`
   directory of the release's deployment-addresses asset. They refuse
   `--resume` there, which would send what an earlier run saved: a second
-  `--broadcast` sends only what is missing. A simulation needs nothing new.
+  `--broadcast` sends only what is missing, with `--start-fresh` when the
+  earlier run did not finish. A simulation needs nothing new.
   `docs/build-system.md` ("Deployment generations") has the reasoning, what
   the comparison does not guard, and what a consumer can check by itself.
 - `Gas.WIN_LEAF_MATCH` keeps its value, 5,536,000, and is now stated as the

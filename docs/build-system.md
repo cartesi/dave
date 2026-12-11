@@ -200,11 +200,14 @@ was interrupted after its first transaction, and `--resume` from the
 default build then passed the comparison and deployed the drifted build's
 other three contracts. A second `--broadcast` does a resumption's work
 through the comparison, because the deployment script deploys only where
-an address has no code (`_create2` in `script/BaseDeploymentScript.sol`):
-after an interrupted run it sent the three contracts still missing, and
-after a complete one it sent nothing. The price is verification on an
-explorer after the fact, which Forge offers through `--resume`: `--verify`
-goes with the broadcast that sends the contracts, and a later one is
+an address has no code (`_create2` in `script/BaseDeploymentScript.sol`).
+Over a run that did not finish, Forge refuses a plain one and names
+`--resume` or `--start-fresh`; with `--start-fresh` it sets the saved run
+aside and runs the script again. After an interrupted run that sent the
+three contracts still missing, and after a complete one a plain
+`--broadcast` sent nothing. The price is verification on an explorer after
+the fact, which Forge offers through `--resume`: `--verify` goes with the
+broadcast that sends the contracts, and a later one is
 `forge verify-contract` for each address.
 
 What the comparison does not guard. It catches our own mistake with a

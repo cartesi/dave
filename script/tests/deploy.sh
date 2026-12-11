@@ -22,9 +22,12 @@ cat >"${bin}/forge" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"$FORGE_LOG"
-# As forge does, refuse --verify in a run that sends nothing.
+# As forge does, refuse --verify and --start-fresh in a run that sends
+# nothing.
 case " $* " in
-    *" --verify "*) case " $* " in *" --broadcast "*) ;; *) exit 2 ;; esac ;;
+    *" --verify "* | *" --start-fresh "*)
+        case " $* " in *" --broadcast "*) ;; *) exit 2 ;; esac
+        ;;
 esac
 address=0xAAaa000000000000000000000000000000000001
 [ "${FOUNDRY_OPTIMIZER_RUNS:-200}" = 200 ] ||
@@ -117,6 +120,15 @@ script DeploymentScript --chain-id 1 --verify --broadcast"
 [ "$(cat "$FORGE_LOG")" = "$expected" ] ||
     fail "did not keep --verify for the broadcast alone"
 
+# So does --start-fresh, which forge asks for over a run that did not finish.
+fresh
+"$deploy" --chain-id 1 --broadcast --start-fresh >/dev/null 2>&1 ||
+    fail "refused the release's build with --start-fresh"
+expected="script DeploymentScript --chain-id 1
+script DeploymentScript --chain-id 1 --broadcast --start-fresh"
+[ "$(cat "$FORGE_LOG")" = "$expected" ] ||
+    fail "did not keep --start-fresh for the broadcast alone"
+
 # A variable left in the environment moves the addresses: nothing is sent,
 # and the refusal names the variables forge reads, DAPP_* among them.
 fresh
@@ -151,7 +163,7 @@ fresh
 if "$deploy" --chain-id 1 --resume >/dev/null 2>"${fixture}/stderr"; then
     fail "resumed on a live chain"
 fi
-grep -q -- 'run again with --broadcast and without --resume' "${fixture}/stderr" ||
+grep -q -- 'run again with --broadcast --start-fresh' "${fixture}/stderr" ||
     fail "did not say what to run in place of --resume"
 if "$deploy" --chain-id 1 --resume --broadcast --verify >/dev/null 2>&1; then
     fail "resumed on a live chain beside --broadcast"
