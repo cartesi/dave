@@ -114,12 +114,25 @@ carry no backlog (reviews/README.md).
   `script/soldeer-prune.sh`, which exists to keep that digest stable,
   against what `soldeer.lock` already holds. `forge soldeer install`
   restores an edited dependency to the locked bytes (observed 2026-12 at
-  Foundry 1.5.1, on a registry dependency and on the git one), and the
-  measurement already refuses a dirty tree and records the lock's hash, so
-  a measurement that installs first may need neither. What the digest
-  catches today is a dependency edited by hand after the last install, and
-  it is one more value to recompute when a dependency moves.
+  Foundry 1.5.1 and 1.10.1, on a registry dependency and on the git one),
+  and the measurement already refuses a dirty tree and records the lock's
+  hash, so a measurement that installs first may need neither. What the
+  digest catches today is a dependency edited by hand after the last
+  install, and it is one more value to recompute when a dependency moves.
   (runbooks/prt-refund-gas-calibration.md, section 1)
+- Read the lints Foundry 1.10.1 runs on every build: 23 warnings, none
+  assessed. Under `src/` they name the bond payments and the factory call
+  in `Tournament.sol` (reentrancy), `require` inside loops, two casts and
+  three uninitialized locals; under `test/`, `block.number` read across
+  `vm.roll`. Excluding a lint in `foundry.toml` moves no byte; a comment
+  under `src/` moves addresses.
+- Test isolation is off in `foundry.toml`, against Foundry's default.
+  Turning it on means the leaf witnesses stop adding the intrinsic cost to
+  their transaction estimate, and the complete-call line of the gas report
+  changes meaning. (runbooks/prt-refund-gas-calibration.md, section 1)
+- `vm.lastCallGas()` (`test/accounting/RefundFormula.t.sol`) is deprecated
+  at Foundry 1.10.1 for `lastFrameGas`, which forge-std 1.9.6 does not
+  declare. It moves with a forge-std bump.
 
 ## Decisions
 

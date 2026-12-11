@@ -373,7 +373,8 @@ There is no coverage recipe. `forge coverage` needs `--ir-minimum` here, and
 at solc 0.8.38 that build stops on a stack-too-deep error in the test sources
 (observed 2026-12 at Foundry 1.5.1: in
 `test/accounting/ProductionReserveTwoLevel.t.sol`, and again elsewhere with
-that file left out of the build). The recipe this repository had could only
+that file left out of the build; at 1.10.1 the build stops on the same
+first error). The recipe this repository had could only
 fail, so it was removed. A build that compiles would bring one back: a later
 compiler or Foundry, or a coverage mode that does not need the IR pipeline.
 

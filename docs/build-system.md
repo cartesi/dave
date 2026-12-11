@@ -50,7 +50,7 @@ its own release package).
 
 Consumers take this repository as a Soldeer git dependency, pinned to a
 release tag. Two observations at the pinned Foundry (`FOUNDRY_VERSION` in the
-justfile, 1.5.1 when observed) decide the layout:
+justfile; made at 1.5.1 and again at 1.10.1) decide the layout:
 
 - Soldeer clones a git dependency's repository root, and `forge soldeer
   install` has no option that names a project in a subdirectory.
@@ -107,8 +107,10 @@ the command line or in the environment overrides the profile and moves all
 four addresses with exit 0 (observed with `--evm-version cancun`,
 `FOUNDRY_EVM_VERSION=cancun` and `--optimizer-runs 201`). Foundry writes
 the compiler input that the metadata hash covers, so a computed address is
-known to be a release's only at the Foundry pinned here (`FOUNDRY_VERSION`);
-whether another version moves it has not been tried.
+known to be a release's only at the Foundry pinned here (`FOUNDRY_VERSION`).
+One other version has been tried: when the pin moved from 1.5.1 to 1.10.1,
+the two compiled one tree to the same bytecode and computed the same
+addresses, in place and from a consumer's installed copy.
 "Deployment generations" says what follows for a live network.
 
 ## Doctor
@@ -291,8 +293,8 @@ doctor lists. Two things to know either way:
 
 - The doctor compares the local Forge with `FOUNDRY_VERSION` in the
   justfile because formatter heuristics drift across Forge releases
-  (observed: 1.4.3 and 1.5.1-dev disagree about an 80-column function
-  header in `Match.sol`). When local `check` and CI disagree about
+  (observed: 1.5.1 and 1.10.1 wrap a chain of calls differently, and each
+  rejects the other's output). When local `check` and CI disagree about
   formatting, align the two versions instead of hand-formatting around
   either. CI's setup reads the pin through `just print-foundry-version`.
 - The tests call `lua`, and the emulator's module is built for Lua 5.4. A
