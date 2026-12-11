@@ -1,16 +1,17 @@
 # Release and live deployment: the order
 
-The order of one release of this repository and of the deployment that
-follows it. The order is forced, not chosen, by three things:
+The order of one release of this repository, and of a broadcast on a live
+chain when one follows it. The order is forced, not chosen, by three
+things:
 
 - CI attaches the release's archives to a GitHub release that already
   exists. `publish-contracts` in `.github/workflows/build.yml` uploads; it
   does not create a release.
-- With GitHub's immutable releases on, a published release takes no change
-  to its assets and its tag cannot move, so the archives have to be there
-  while the release is still a draft. The order below is right with the
-  setting on or off. (Off when this was written, 2026-12; read it with
-  `gh api repos/{owner}/{repo}/immutable-releases`.)
+- GitHub's immutable releases are on for this repository (as of 2026-12;
+  read the setting with `gh api repos/{owner}/{repo}/immutable-releases`):
+  a published release takes no change to its assets and its tag cannot
+  move, so the archives have to be there while the release is still a
+  draft.
 - `script/deploy.sh` refuses a live broadcast unless the build computes the
   addresses of a release, and it reads them from the published
   deployment-addresses archive (build-system.md, "Deployment generations").
@@ -78,8 +79,12 @@ without its `v`.
    new tag, not a fix, and a later run of the tag's workflow fails at the
    upload, because `--clobber` deletes an asset before it replaces it.
 
-6. **Broadcast**, on Sepolia first and on Ethereum when wanted. From a
-   clean checkout of the tag with its dependencies installed
+6. **Broadcast, on a chain that is going to be used.** Not a step every
+   release takes: every published address is computed, so the release, and
+   a consumer's release on it, need no code on a chain. The contracts are
+   broadcast where someone is going to use them: on Sepolia when a consumer
+   is to be deployed there, and on Ethereum for a release meant for it.
+   From a clean checkout of the tag with its dependencies installed
    (`just install-deps`), and with the published archive extracted outside
    that checkout:
 
@@ -122,8 +127,10 @@ without its `v`.
    That is the whole of the check today. The fuller ones, which compare
    what is deployed with the release, are still owed (todo.md).
 
-8. **Only then a consumer's release.** rollups-contracts moves its pin from
-   a revision to `<tag>` and releases, and a validator client follows it
-   (build-system.md, "A change that crosses the pin"). A consumer that
-   binds to this deployment cannot deploy on a chain before the factory has
-   code there, which is why its release waits for steps 6 and 7.
+8. **A consumer's release follows step 5, not the broadcast.**
+   rollups-contracts moves its pin from a revision to `<tag>` and releases,
+   and a validator client follows it (build-system.md, "A change that
+   crosses the pin"). That takes the published tag and its archives, and
+   nothing on a chain. What waits for steps 6 and 7 is a consumer's
+   deployment on that chain: one that binds to this deployment cannot
+   deploy there before the factory has code.
