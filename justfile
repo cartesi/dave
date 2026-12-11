@@ -15,7 +15,7 @@ set shell := ["bash", "-o", "pipefail", "-cu"]
 # rejoining them with spaces (which destroys shell quoting).
 set positional-arguments
 
-FOUNDRY_VERSION := "1.5.1"
+FOUNDRY_VERSION := "1.10.1"
 DEPLOYMENTS_DIR := "./deployments"
 
 [private]
