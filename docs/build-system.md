@@ -17,16 +17,11 @@ are its modules (`just programs::<recipe>`, `just geometry::<recipe>`).
    so `install-deps` then deletes every dependency the lock does not name
    (`script/soldeer-prune.sh`, offline): a leftover is no compiler input,
    but it would enter the gas measurement's dependency digest.
-3. The compiler. Foundry downloads the pinned solc itself except on Linux
-   arm64: the pinned Foundry takes that platform's builds from a community
-   list frozen at solc 0.8.30, and fails with "version not found in
-   artifacts for this platform". There `just install-solc` (part of
-   `just setup` and of CI's tool setup) places Solidity's official build, by
-   its pinned SHA-256, where Foundry looks for installed compilers, and
-   `just doctor` reports a miss. On every platform the recipe fails when the
-   compiler pin and the script's disagree, so a compiler bump cannot leave
-   Linux arm64 as the only place to notice. It goes away with a Foundry
-   whose installer reads the official Linux arm64 list.
+3. The compiler. Foundry downloads the solc that `foundry.toml` pins at the
+   first build. That holds on Linux arm64 from the pinned Foundry on
+   (observed at 1.10.1 in a bare ubuntu:24.04 container, where it installed
+   Solidity's official 0.8.38 build; 1.5.1 failed there with "version not
+   found in artifacts for this platform").
 4. The Cartesi Machine emulator, as an installed release: its
    `cartesi-machine` and `cartesi-machine-stored-hash` executables and its
    `cartesi` Lua module. It is a test
@@ -120,9 +115,8 @@ whether another version moves it has not been tried.
 
 `just doctor` (`script/doctor.sh`) diagnoses a checkout without changing it:
 the tools on `PATH`, that `lua` loads the emulator's module, the emulator
-and Forge releases against CI's pins, the compiler on Linux arm64, the
-installed dependencies, the kernel and rootfs pins, and that the yield image
-is built.
+and Forge releases against CI's pins, the installed dependencies, the
+kernel and rootfs pins, and that the yield image is built.
 The checkers it calls share one exit contract: `0` means healthy, `1` means
 a missing or stale setup artifact was diagnosed, and `2` means the checker
 could not decide. The doctor prints each missing artifact with the

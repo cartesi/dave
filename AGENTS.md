@@ -270,7 +270,7 @@ an installed Cartesi Machine emulator (the `cartesi-machine` and
 
 ```bash
 just doctor           # diagnose readiness; a missing piece prints its fix
-just setup            # compiler, dependencies, and the yield image
+just setup            # dependencies and the yield image
 just check            # THE pre-commit gate, and what CI runs
 just test-disputes    # every suite that needs no emulator
 just test-stf         # replay emulator proofs through the adapter

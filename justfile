@@ -26,13 +26,6 @@ default:
 print-foundry-version:
     @echo "{{FOUNDRY_VERSION}}"
 
-# Foundry {{FOUNDRY_VERSION}} cannot download a solc newer than 0.8.30 on
-# Linux arm64; the script says why and when to delete it. It also fails on
-# every platform when the compiler pin and the script disagree.
-# install the pinned solc where Foundry finds it (a no-op except on Linux arm64)
-install-solc:
-    ./script/solc-linux-arm64.sh install
-
 # Shell pipelines like `cmd | tail` report the LAST stage's status,
 # silently laundering failures - this recipe retires that trap for
 # long builds and test runs. Arguments pass through verbatim
@@ -52,9 +45,8 @@ logged log +cmd:
 
 # Safe to re-run: every step keeps what is already valid, except the image,
 # which is rebuilt.
-# everything the suites need: compiler, dependencies and the yield image
+# everything the suites need: dependencies and the yield image
 setup:
-    just install-solc
     just install-deps
     just programs::download-deps
     just programs::build-yield
@@ -113,11 +105,10 @@ check-solidity-license:
 lint-lua:
     luacheck test/step script/measure_constants/measure.lua
 
-# focused tests for the build tooling shell code (the prune, the solc check
-# and the deployment guard)
+# focused tests for the build tooling shell code (the prune and the
+# deployment guard)
 test-build-tooling:
     ./script/tests/soldeer-prune.sh
-    ./script/tests/solc-linux-arm64.sh
     ./script/tests/deploy.sh
 
 # CI runs these same recipes; if you are about to commit, run this.

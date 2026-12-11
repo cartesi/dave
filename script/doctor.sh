@@ -99,9 +99,6 @@ check_toolchain() {
                 "formatter output will differ from CI; align the local forge and FOUNDRY_VERSION in the justfile"
         fi
     fi
-    # Only Linux arm64 can miss it: the pinned Foundry cannot download it there.
-    check "pinned solc within Foundry's reach" "just install-solc" \
-        script/solc-linux-arm64.sh verify
 }
 
 check_contracts() {

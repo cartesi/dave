@@ -131,7 +131,7 @@ moved.
 **Setup:**
 
 ```bash
-just setup    # compiler, Solidity dependencies, and the yield machine image
+just setup    # Solidity dependencies and the yield machine image
 just doctor   # diagnose a checkout; every missing piece prints its fix
 ```
 
