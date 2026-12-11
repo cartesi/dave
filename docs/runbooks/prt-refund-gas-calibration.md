@@ -115,7 +115,8 @@ run against anything else, unless `ALLOW_DIAGNOSTIC_GAS_MEASUREMENT=1`:
 - no `FOUNDRY_*` override in the environment;
 - a clean worktree;
 - the exact Forge release, which it verifies and does not install;
-- the effective Solidity, optimizer, IR, and EVM settings;
+- the effective Solidity, optimizer, IR, and EVM settings, and test
+  isolation off (below);
 - a digest of the installed dependencies, solidity-step among them
   (`just install-deps` restores them from the lockfile); and
 - the yield image's root.
@@ -141,6 +142,17 @@ direnv exec . bash -lc \
 
 A version bump requires a new accepted record, including new release hashes;
 do not copy old hashes forward.
+
+Test isolation (`isolate` in `foundry.toml`) stays off. With it on, Forge
+runs each call a test makes as a transaction, and the gas a witness reads
+around its measured call then includes that transaction's intrinsic cost.
+The measured units do not move, since the contract reports them in its
+event, but the complete-call diagnostic does, and the transaction estimate
+built on it counts the intrinsic cost twice. Observed at the move from
+Foundry 1.5.1 to 1.10.1, whose default is on: with isolation off every
+figure of the report was equal at the two releases; with it on the 35
+units were equal and each complete-call figure was larger by exactly the
+witness's legacy calldata intrinsic.
 
 For exploratory work only:
 

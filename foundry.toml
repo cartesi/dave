@@ -17,6 +17,11 @@ remappings = [
 
 solc_version = "0.8.38"
 evm_version = "prague"
+# Foundry's default since 1.8 is true: each call a test makes then runs as a
+# transaction of its own. The witnesses of test/gas read the gas around the
+# measured call and add the transaction's intrinsic cost themselves; under
+# isolation that reading already holds it, and the estimate counts it twice.
+isolate = false
 fs_permissions = [{ access = "read-write", path = "deployments" }]
 
 [profile.default.fuzz]

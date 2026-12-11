@@ -5,10 +5,10 @@
 # these find arguments.
 set -euo pipefail
 
-readonly EXPECTED_FOUNDRY_VERSION="1.5.1-v1.5.1"
+readonly EXPECTED_FOUNDRY_VERSION="1.10.1"
 readonly EXPECTED_DEPENDENCIES_SHA256="ab0f397bee108515c2fa99a7fa7daa5a8d1829808f029b97c6efbfb6efe7010d"
 readonly EXPECTED_MACHINE_HASH="0196c1b3866fa686317c0ab7aa6097b09cfdc1d04aa3892122125f7f73b48970"
-readonly EXPECTED_FOUNDRY_CONFIG='{"solc":"0.8.38","via_ir":true,"optimizer":true,"optimizer_runs":200,"evm_version":"prague"}'
+readonly EXPECTED_FOUNDRY_CONFIG='{"solc":"0.8.38","via_ir":true,"optimizer":true,"optimizer_runs":200,"evm_version":"prague","isolate":false}'
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 cd "$script_dir/.."
@@ -52,7 +52,7 @@ if [ "$actual_version" != "$EXPECTED_FOUNDRY_VERSION" ]; then
 fi
 
 effective_config=$(forge config --json | jq -c \
-    '{solc, via_ir, optimizer, optimizer_runs, evm_version}')
+    '{solc, via_ir, optimizer, optimizer_runs, evm_version, isolate}')
 if [ "$effective_config" != "$EXPECTED_FOUNDRY_CONFIG" ]; then
     if [ "$diagnostic" != "1" ]; then
         printf 'error: unexpected effective Foundry config: %s\n' \
