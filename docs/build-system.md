@@ -198,17 +198,30 @@ against a local node answering as Sepolia: `FOUNDRY_OPTIMIZER_RUNS=201` and
 build deploys the four contracts. A simulation and a devnet broadcast pass
 through as before.
 
+`--resume` is refused on the same chains. Forge then sends the transactions
+an earlier run saved and does not run the script again, so the comparison
+would pass on this build while another's bytes were sent. Observed on the
+same local node with the refusal taken out: a drifted build's broadcast
+was interrupted after its first transaction, and `--resume` from the
+default build then passed the comparison and deployed the drifted build's
+other three contracts. A second `--broadcast` does a resumption's work
+through the comparison, because the deployment script deploys only where
+an address has no code (`_create2` in `script/BaseDeploymentScript.sol`):
+after an interrupted run it sent the three contracts still missing, and
+after a complete one it sent nothing. The price is verification on an
+explorer after the fact, which Forge offers through `--resume`: `--verify`
+goes with the broadcast that sends the contracts, and a later one is
+`forge verify-contract` for each address.
+
 What the comparison does not guard. It catches our own mistake with a
 build and nothing adversarial: the reference is whatever the operator
 points at, so it is a release's only if it came from the release's assets
 (the script refuses the checkout's own `deployments`, which a build always
-agrees with). `--resume` sends the transactions an earlier run saved, and
-the comparison does not see them. A `forge script` run by hand, and a
-consumer's run from its installed copy, do not pass through it. And it
-says nothing after the fact: `runbooks/release.md` gives the order a
-release and its broadcast follow and ends at reading the chain for code,
-and the checks that compare that code with the release are still owed
-(todo.md).
+agrees with). A `forge script` run by hand, and a consumer's run from its
+installed copy, do not pass through it. And it says nothing after the
+fact: `runbooks/release.md` gives the order a release and its broadcast
+follow and ends at reading the chain for code, and the checks that compare
+that code with the release are still owed (todo.md).
 
 ## A change that crosses the pin
 

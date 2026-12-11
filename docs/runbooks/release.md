@@ -94,13 +94,23 @@ without its `v`.
 
    `./script/deploy-mainnets.sh` is the same for Ethereum. The script first
    computes this build's addresses with nothing sent, and sends only if
-   they are the archive's. Three things go around that comparison, so none
-   belongs in a release's broadcast: a `forge script` run by hand,
-   `--resume` (it sends what an earlier run saved), and a reference that is
-   not the published archive. An experimental chain is broadcast one at a
-   time, `./script/deploy.sh --chain-id <id>`, with the experimental
-   archive as the reference; `script/deploy-experimental.sh` passes one set
-   of arguments to all six, so it cannot give each its own RPC.
+   they are the archive's. Two things go around that comparison, so neither
+   belongs in a release's broadcast: a `forge script` run by hand, and a
+   reference that is not the published archive. An experimental chain is
+   broadcast one at a time, `./script/deploy.sh --chain-id <id>`, with the
+   experimental archive as the reference; `script/deploy-experimental.sh`
+   passes one set of arguments to all six, so it cannot give each its own
+   RPC.
+
+   If a run stops midway, run the same command again once any transaction
+   it left pending has landed: the script deploys only where an address
+   has no code, so it sends what is missing. `--resume` is refused, because
+   Forge would send what the earlier run saved, whatever this build is.
+   For verification on an explorer, `--verify` goes with the broadcast: a
+   second run sends nothing and so verifies nothing, and a later
+   verification is `forge verify-contract` for each address (Forge takes
+   that command up to its request to the verifier; none has been run
+   against an explorer from this layout).
 
 7. **Read the chain.** Each address in the archive has code there:
 

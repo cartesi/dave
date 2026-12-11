@@ -49,10 +49,11 @@ here.
   `script/deploy.sh` and its per-chain wrappers therefore refuse to
   broadcast on any chain but the devnet's unless the addresses the build
   computes are a release's: set `PRT_RELEASE_ADDRESSES` to the `deployments`
-  directory of the release's deployment-addresses asset. A simulation needs
-  nothing new. `docs/build-system.md` ("Deployment generations") has the
-  reasoning, what the comparison does not guard, and what a consumer can
-  check by itself.
+  directory of the release's deployment-addresses asset. They refuse
+  `--resume` there, which would send what an earlier run saved: a second
+  `--broadcast` sends only what is missing. A simulation needs nothing new.
+  `docs/build-system.md` ("Deployment generations") has the reasoning, what
+  the comparison does not guard, and what a consumer can check by itself.
 - `Gas.WIN_LEAF_MATCH` keeps its value, 5,536,000, and is now stated as the
   tournament's own leaf-proof work plus an allowance for the data provider's
   call: 2,081,000 gas at an input of 65,536 bytes (`LeafProofEnvelope` in

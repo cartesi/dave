@@ -13,9 +13,14 @@
 #                          deployment-addresses asset, extracted outside
 #                          this checkout
 #
-# The comparison catches our own mistake with a build and nothing else. It
-# does not see the transactions an earlier run saved (--resume sends those),
-# and a `forge script` run by hand does not pass through it.
+# --resume is refused there as well. Forge then sends the transactions an
+# earlier run saved and does not run the script again, so this build's
+# addresses would say nothing about the bytes sent. A second --broadcast does
+# that work through the comparison: the script deploys only where an address
+# has no code (script/BaseDeploymentScript.sol), so it sends what is missing.
+#
+# The comparison catches our own mistake with a build and nothing else, and
+# a `forge script` run by hand does not pass through it.
 
 set -euo pipefail
 
@@ -33,10 +38,10 @@ fail() {
     exit 1
 }
 
-# --resume sends transactions as --broadcast does. The arguments without
-# the two are the same run with nothing sent; --verify goes with them,
-# since forge takes it only beside --broadcast.
+# The arguments without --broadcast are the same run with nothing sent;
+# --verify goes with it, since forge takes it only beside --broadcast.
 sends=0
+resumes=0
 chain_id=
 value_is_chain=0
 unsent=()
@@ -46,8 +51,12 @@ for arg in "$@"; do
         value_is_chain=0
     fi
     case "$arg" in
-        --broadcast | --resume)
+        --broadcast)
             sends=1
+            continue
+            ;;
+        --resume)
+            resumes=1
             continue
             ;;
         --verify) continue ;;
@@ -57,7 +66,7 @@ for arg in "$@"; do
     unsent+=("$arg")
 done
 
-if [ "$sends" = 0 ] || [ "$chain_id" = "$DEVNET_CHAIN_ID" ]; then
+if [ "$sends$resumes" = 00 ] || [ "$chain_id" = "$DEVNET_CHAIN_ID" ]; then
     exec forge script DeploymentScript "$@"
 fi
 
@@ -66,6 +75,12 @@ case "$chain_id" in
         fail 'a broadcast names its chain by number: --chain-id <id>'
         ;;
 esac
+
+if [ "$resumes" = 1 ]; then
+    fail "--resume is refused on chain $chain_id: forge would send what an earlier run saved" \
+        'hint: run again with --broadcast and without --resume. The script' \
+        'deploys only where an address has no code, so it sends what is missing'
+fi
 
 reference=${PRT_RELEASE_ADDRESSES:-}
 if [ -z "$reference" ]; then

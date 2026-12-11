@@ -144,12 +144,23 @@ if STAND_IN_EXTRA=1 "$deploy" --chain-id 1 --broadcast >/dev/null 2>&1; then
 fi
 [ "$(sent)" = 0 ] || fail "sent a contract the release does not name"
 
-# --resume sends too, and never reaches the computation.
+# --resume would send what an earlier run saved, which a comparison of this
+# build does not see: it is refused before forge runs, beside --broadcast as
+# well, and the refusal says what to run. The devnet keeps it.
 fresh
-if FOUNDRY_OPTIMIZER_RUNS=201 "$deploy" --chain-id 1 --resume >/dev/null 2>&1; then
-    fail "resumed a drifted build"
+if "$deploy" --chain-id 1 --resume >/dev/null 2>"${fixture}/stderr"; then
+    fail "resumed on a live chain"
 fi
-[ "$(sent)" = 0 ] || fail "passed --resume to the computation"
+grep -q -- 'run again with --broadcast and without --resume' "${fixture}/stderr" ||
+    fail "did not say what to run in place of --resume"
+if "$deploy" --chain-id 1 --resume --broadcast --verify >/dev/null 2>&1; then
+    fail "resumed on a live chain beside --broadcast"
+fi
+[ "$(calls)" = 0 ] || fail "ran forge for --resume on a live chain"
+"$deploy" --chain-id 31337 --resume >/dev/null 2>&1 ||
+    fail "refused --resume on the devnet"
+[ "$(cat "$FORGE_LOG")" = "script DeploymentScript --chain-id 31337 --resume" ] ||
+    fail "changed the arguments of --resume on the devnet"
 
 # A stale record of an earlier run is not this build's address.
 fresh
