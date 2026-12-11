@@ -23,9 +23,11 @@ here.
   the identifier into the metadata, and every contract compiles at least one
   of the 21. Two reworded comments (`Gas.sol`, `ArbitrationConstants.sol`)
   and the interface of the next entry move the contracts that compile them
-  for the same reason. Without the metadata hash, the creation bytecode of
-  all sixteen contracts and libraries under `src/` is what it was. The
-  addresses to use are in this release's deployment-address assets.
+  for the same reason, and so do two expressions wrapped as the formatter
+  of Foundry 1.10.1 wraps them (`ClockBudgets.sol`, `Tournament.sol`).
+  Without the metadata hash, the creation bytecode of all sixteen contracts
+  and libraries under `src/` is what it was. The addresses to use are in
+  this release's deployment-address assets.
 - `ICartesiStateTransition` (`src/state-transition/`) declares what
   `CartesiStateTransition` exposes besides `transitionState`: the getters
   `CM_MARCHID` and `UARCH_PRISTINE_STATE_HASH`, and the errors
@@ -105,6 +107,20 @@ here.
   submodule, the Rust toolchain and the machine bindings. `just setup` and
   then `just check` is the whole local gate, and CI's test job runs those
   two recipes.
+- Foundry is pinned at 1.10.1, where it was 1.5.1 (`FOUNDRY_VERSION` in the
+  justfile). The tool moves no contract by itself: the two releases
+  compiled one tree to the same bytecode and computed the same addresses,
+  in place and from a consumer's installed copy. Its formatter wraps a
+  chain of calls differently and each release rejects the other's output,
+  so `just check-fmt` needs the pinned one; nine files were wrapped again,
+  two of them under `src/` (see Contracts). `soldeer.lock` carries the
+  `version = 2` line that 1.10.1 writes and 1.5.1 reads. Forge installs
+  the compiler on Linux arm64 by itself now, so
+  `script/solc-linux-arm64.sh` and `just install-solc` are deleted.
+  `foundry.toml` sets `isolate = false`, the default before Foundry 1.8:
+  the gas witnesses' transaction estimate assumes it, the gas measurement
+  refuses any other setting, and every figure of its report is what it
+  was at 1.5.1.
 - `BaseDeploymentScript` only writes address files now. Its
   `_importDeployments` and `_loadDeployment` left with their one caller, the
   consensus contracts' deployment script; a script that needs these addresses
