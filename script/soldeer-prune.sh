@@ -10,7 +10,13 @@ set -euo pipefail
 cd "${1:-.}"
 [ -d dependencies ] || exit 0
 
-keep="$(awk -F'"' '/^name = /{name=$2} /^version = /{print name "-" $2}' soldeer.lock)"
+# Only the [[dependencies]] tables: the lock's own `version = 2` line is not
+# a dependency's.
+keep="$(awk -F'"' '
+    /^\[/ { locked = ($0 == "[[dependencies]]") }
+    locked && /^name = / { name = $2 }
+    locked && /^version = / { print name "-" $2 }
+' soldeer.lock)"
 if [ -z "$keep" ]; then
     echo "soldeer-prune: no dependency parsed from $(pwd -P)/soldeer.lock; not pruning" >&2
     exit 1
