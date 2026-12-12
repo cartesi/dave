@@ -24,7 +24,9 @@ here.
   of the 21. Two reworded comments (`Gas.sol`, `ArbitrationConstants.sol`)
   and the interface of the next entry move the contracts that compile them
   for the same reason, and so do two expressions wrapped as the formatter
-  of Foundry 1.10.1 wraps them (`ClockBudgets.sol`, `Tournament.sol`).
+  of Foundry 1.10.1 wraps them (`ClockBudgets.sol`, `Tournament.sol`). The
+  remappings name forge-std by its version too, though only the tests and
+  the scripts import it, so its move to 1.17.0 moves every contract too.
   Without the metadata hash, the creation bytecode of all sixteen contracts
   and libraries under `src/` is what it was. The addresses to use are in
   this release's deployment-address assets.
@@ -121,6 +123,21 @@ here.
   the gas witnesses' transaction estimate assumes it, the gas measurement
   refuses any other setting, and every figure of its report is what it
   was at 1.5.1.
+- forge-std is 1.17.0, where it was 1.9.6, from Soldeer's registry as
+  before; the registry held nothing newer when the pin moved (2026-12).
+  The import prefix is `forge-std-1.17.0/`, and a project that imports
+  `test/fixtures/` maps it to a forge-std of that version
+  (`docs/build-system.md`). The new version name moves every address (see
+  Contracts). The refund formula's test reads `vm.lastFrameGas()`, where
+  `vm.lastCallGas()` is deprecated.
+- A whole-project build prints ten lint warnings, all under `src/`, each
+  read and none a defect; `docs/todo.md` says what is owed for them.
+  `require-revert-in-loop` is excluded in `foundry.toml`: no loop under
+  `src/` reaches a `require`, and the lint named the library functions the
+  tests call in loops. Test code asks `vm.getBlockNumber()` for the block
+  number, and `just check` refuses a read of `block.number` under `test/`,
+  because optimized test code may read it on the other side of a `vm.roll`
+  (`docs/prt-contract-testing.md`, "Block numbers in test code").
 - `BaseDeploymentScript` only writes address files now. Its
   `_importDeployments` and `_loadDeployment` left with their one caller, the
   consensus contracts' deployment script; a script that needs these addresses
