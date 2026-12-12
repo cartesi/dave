@@ -33,7 +33,8 @@ witnesses. `just test-disputes` runs the Tournament-only ones too, and the
 reference provider's own test, since none of them is an `*FfiTest`; only the
 leaf-proof witnesses need `test-gas`. `just test-all` combines the dispute, state-transition and gas
 gates, and `just check`, which CI runs, adds formatting, the license header
-check, the Lua lint and the build tooling's own tests.
+check, the check on how test code reads the block number, the Lua lint and
+the build tooling's own tests.
 The witnesses are one-sided: a pass means
 every allocation still covers its witnesses. Moving a constant has stricter
 toolchain and clean-tree requirements; follow
@@ -366,6 +367,22 @@ domain.
 Stateful handlers must account for reverts and discarded inputs. A green
 invariant with most operations rejected is weak evidence; retain counters or
 companion traces that prove the intended operations executed.
+
+## Block numbers in test code
+
+Test code asks the cheatcode for the block number (`vm.getBlockNumber()`):
+the tests, the invariant handlers, and the harness clock (`rollTo` and
+`rollBy` in `test/fixtures/TournamentDriver.sol`). The compiler takes
+`block.number` for constant within a call, so optimized test code may read
+it at another point than the source does: above a roll, or past one. Both
+were observed here (2026-12, solc 0.8.38 through the IR): a roll by
+`block.number + n` directly inside a loop went to the same block every
+time, and a `uint64 t0 = uint64(block.number)` taken before a roll held
+the number after it. Neither fails a test by itself: the test runs another
+schedule than the one written and may still pass. Foundry's lint reports
+some of these reads and not others, so `just check` refuses every read of
+`block.number` in code under `test/` (`just check-test-block-number`). A
+`//` comment may still name it; a block comment may not.
 
 ## Coverage discipline
 

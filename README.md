@@ -141,10 +141,10 @@ just doctor   # diagnose a checkout; every missing piece prints its fix
 just check    # the pre-commit gate, and what CI runs
 ```
 
-`just check` runs the format check, the license header check, the Lua lint,
-the build tooling tests, and every suite. `just --list` shows the focused
-recipes, and [docs/build-system.md](docs/build-system.md) says how the pieces
-are wired.
+`just check` runs the format check, the license header check, the check on
+how test code reads the block number, the Lua lint, the build tooling tests,
+and every suite. `just --list` shows the focused recipes, and
+[docs/build-system.md](docs/build-system.md) says how the pieces are wired.
 
 
 ---
