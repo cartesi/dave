@@ -136,6 +136,13 @@ carry no backlog (reviews/README.md).
   functions by hand), and the zeros are the event's documented values
   (`ITournament.sol`, `StandingChanged`). Why neither cast can truncate is
   written nowhere yet: write it there.
+- Clear the eleven compiler warnings a build prints, all in test files:
+  `at` as an identifier in three places, a keyword in a later compiler
+  (`HonestSurvivalInvariant.t.sol`, `StaggeredReleaseWork.t.sol`); seven
+  helpers whose mutability can be restricted; and the `selfdestruct` that
+  `TerminalRecovery.t.sol` forces a payment with, which stays. Eight of
+  them show only since forge-std moved to 1.17.0: the old one's own
+  warnings reached the compiler's limit of 256, past which it prints none.
 - Test isolation is off in `foundry.toml`, against Foundry's default.
   Turning it on means the leaf witnesses stop adding the intrinsic cost to
   their transaction estimate, and the complete-call line of the gas report
