@@ -1,7 +1,7 @@
 # PRT refund gas calibration
 
 This runbook defines the maintained procedure for measuring and changing the
-gas-unit allocations in `prt/contracts/src/tournament/libs/Gas.sol`. The
+gas-unit allocations in `src/tournament/libs/Gas.sol`. The
 procedure is deliberately manual: a reviewer defines the supported execution
 envelope, retains the expensive reachable witnesses, and checks every
 propagated accounting and deployment effect.
@@ -24,22 +24,27 @@ Paths in this table are relative to the repository root.
 
 | Concern | Source |
 | --- | --- |
-| Production action allocations | `prt/contracts/src/tournament/libs/Gas.sol` |
-| Price policy, role-specific terminal maxima, and bond formula | `prt/contracts/src/tournament/libs/Bond.sol` |
-| Retained Tournament-only witnesses | `prt/contracts/test/gas/TournamentGas.t.sol` |
-| Full-stack leaf-proof witnesses | `cartesi-rollups/contracts/test/gas/PrtLeafProofGasFfi.t.sol` |
-| Reserve algebra and population properties | `prt/contracts/test/accounting/RefundReserve.t.sol` |
-| Exact refund formula and cap boundaries | `prt/contracts/test/accounting/RefundFormula.t.sol` |
-| Callback and per-clone lock behavior | `prt/contracts/test/accounting/RefundCallbacks.t.sol` |
-| Compiler, optimizer, and EVM settings | Both contracts projects' `foundry.toml` files |
-| Solidity dependency revisions | Both contracts projects' `soldeer.lock` files |
+| Production action allocations | `src/tournament/libs/Gas.sol` |
+| Price policy, role-specific terminal maxima, and bond formula | `src/tournament/libs/Bond.sol` |
+| Retained Tournament-only witnesses | `test/gas/TournamentGas.t.sol` |
+| Leaf-proof witnesses | `test/gas/LeafProofGasFfi.t.sol` |
+| Leaf-proof envelope and reference provider | `test/fixtures/ReferenceProvider.sol` |
+| Reserve algebra and population properties | `test/accounting/RefundReserve.t.sol` |
+| Exact refund formula and cap boundaries | `test/accounting/RefundFormula.t.sol` |
+| Callback and per-clone lock behavior | `test/accounting/RefundCallbacks.t.sol` |
+| Compiler, optimizer, and EVM settings | `foundry.toml` |
+| Solidity dependency revisions | `soldeer.lock` |
 
 The gas tests observe the production `PartialBondRefund` event; they do not add
 instrumentation to `Tournament`. Formula and callback tests establish payment
-semantics separately and are not substitutes for production gas witnesses. The
-leaf-proof suite lives in the Rollups contracts project so it can use the real
-`InputBox`, `DaveConsensus` provider, Cartesi state transition, and Tournament
-without adding an upward dependency from PRT.
+semantics separately and are not substitutes for production gas witnesses.
+
+A leaf proof is PRT's work plus one call to a data provider that PRT does not
+own. The leaf-proof suite measures the first through the real Tournament and
+Cartesi state transition, on proofs the emulator logs, and stands a reference
+provider in for the second, whose call costs a stated allowance. The project
+that owns a provider holds it to that allowance in its own tests
+([Leaf proofs and the data provider](#leaf-proofs-and-the-data-provider)).
 
 ## What is measured
 
@@ -97,46 +102,63 @@ the production cap bind before the event exposes the uncapped units.
 
 ## 1. Freeze the environment
 
-Run from a clean repository root inside the repository development environment:
+Run from a clean repository root, in a shell that provides the tools the
+doctor lists (`docs/build-system.md`):
 
 ```bash
-direnv exec . just measure-prt-gas
+just measure-gas
 ```
 
-The recipe verifies the required Forge release; it does not install it. It
-records:
+The script (`script/measure-prt-gas.sh`) pins its environment and refuses to
+run against anything else, unless `ALLOW_DIAGNOSTIC_GAS_MEASUREMENT=1`:
 
-- the Git revision and clean state;
-- the exact Forge version;
-- both projects' effective Solidity, optimizer, IR, and EVM settings;
-- hashes of both projects' configuration, lockfiles, and installed
-  dependencies;
-- the yield-machine root, Lua version, Cartesi Machine version, and resolved
-  native Cartesi Lua module; and
-- recursive submodule revisions.
+- no `FOUNDRY_*` override in the environment;
+- a clean worktree;
+- the exact Forge release, which it verifies and does not install;
+- the effective Solidity, optimizer, IR, and EVM settings, and test
+  isolation off (below);
+- a digest of the installed dependencies, solidity-step among them
+  (`just install-deps` restores them from the lockfile); and
+- the yield image's root.
 
-Also record the operating system and architecture. Use a fresh checkout or CI
-job for an accepted run and restore dependencies from the lockfile.
+It prints those values with the Git revision, the Lua version, the Cartesi
+Machine version, the resolved native `cartesi` Lua module and its hash, and
+the hashes of `foundry.toml` and `soldeer.lock`, then runs `test/gas`
+single-threaded with a forced rebuild.
 
-The development shell may expose a development Forge build. Obtain the release
-pinned by the measurement script, verify its archive and binary hashes
-against the latest accepted calibration record, and prepend its directory
-inside `direnv exec`:
+Also record the operating system and architecture. Use a fresh checkout for
+an accepted run.
+
+A development shell may expose a development Forge build. Obtain the release
+the script pins, verify its archive and binary hashes against the latest
+accepted calibration record (under `docs/reviews/`), and put its directory
+first on `PATH`. An environment manager that rewrites `PATH` on entry
+(direnv does) undoes a prepend made before it, so prepend inside it:
 
 ```bash
 direnv exec . bash -lc \
-  'export PATH=/absolute/path/to/release-foundry:$PATH; just measure-prt-gas'
+  'export PATH=/absolute/path/to/release-foundry:$PATH; just measure-gas'
 ```
 
-Prepending outside `direnv exec` is insufficient because the development
-environment may replace `PATH`. A version bump requires a new accepted record,
-including new release hashes; do not copy old hashes forward.
+A version bump requires a new accepted record, including new release hashes;
+do not copy old hashes forward.
+
+Test isolation (`isolate` in `foundry.toml`) stays off. With it on, Forge
+runs each call a test makes as a transaction, and the gas a witness reads
+around its measured call then includes that transaction's intrinsic cost.
+The measured units do not move, since the contract reports them in its
+event, but the complete-call diagnostic does, and the transaction estimate
+built on it counts the intrinsic cost twice. Observed at the move from
+Foundry 1.5.1 to 1.10.1, whose default is on: with isolation off every
+figure of the report was equal at the two releases; with it on the 35
+units were equal and each complete-call figure was larger: for the 13 leaf
+witnesses by exactly the legacy calldata intrinsic they print, for the
+other 22, which print none, by 21,432 to 50,528 units.
 
 For exploratory work only:
 
 ```bash
-ALLOW_DIAGNOSTIC_GAS_MEASUREMENT=1 \
-  direnv exec . just measure-prt-gas
+ALLOW_DIAGNOSTIC_GAS_MEASUREMENT=1 just measure-gas
 ```
 
 Never approve constants from a diagnostic report. Reproduce the result on the
@@ -152,7 +174,8 @@ Before choosing a ceiling, record:
 3. expensive storage states, including first writes, nonzero clears, winner
    orientation, dangling re-pairing, and nested calls;
 4. maximum Merkle proof lengths;
-5. state-transition and input proof classes, representations, and size bounds;
+5. state-transition and input proof classes, representations, and size bounds,
+   and what the data provider's call may cost;
 6. production counters and callback behavior included in deployed code; and
 7. the target chain's active per-transaction gas-limit cap and observed block
    gas limit.
@@ -182,7 +205,14 @@ The retained suite must cover at least:
 | `SEAL_INNER_MATCH_AND_CREATE_INNER_TOURNAMENT` | Charged nonzero-position seal with maximum proof and real child clone |
 | `WIN_INNER_TOURNAMENT` | Both parent winners; resolved and single-claim children; final legal carryover block; dangling re-pairing; a winner left dangling |
 | `ELIMINATE_INNER_TOURNAMENT` | Expired resolved winner, expired single claimant, and no-winner child |
-| `WIN_LEAF_MATCH` reference subsidy | Full Tournament entry point through the production provider and state transition; ordinary, reset, rejected-input revert, in-range input boundaries, out-of-range fixpoint, both expensive winner orientations, nonzero position, dangling re-pairing, and a winner left dangling |
+| `WIN_LEAF_MATCH` reference subsidy | Full Tournament entry point through the production state transition and the reference provider; ordinary, reset, rejected-input revert, in-range inputs up to the envelope's largest, out-of-range fixpoint, both expensive winner orientations, nonzero position, dangling re-pairing, and a winner left dangling |
+
+One shape is outside the retained suite because no supported table reaches
+it: an inner elimination in a middle tournament, non-root and non-leaf,
+which a table of three or more levels has. Its non-root standing branch was
+estimated, not measured, at about 153,000 units at the 2026-10-11
+calibration, inside `ELIMINATE_INNER_TOURNAMENT` but beyond its reviewed
+margin. Retain a witness for it before such a table leaves test-only use.
 
 When a more expensive reachable shape appears, it becomes the selected maximum.
 Keep cheaper alternate branches as regressions when their storage or control
@@ -191,12 +221,15 @@ flow differs.
 ## 4. Run and interpret
 
 ```bash
-direnv exec . just measure-prt-gas
-direnv exec . just test-prt-gas
+just measure-gas
 ```
 
 The verbose report prints the measured units, reviewed minimum, rounded
-recommendation, and diagnostic complete-call gas. The retained tests must prove:
+recommendation, and diagnostic complete-call gas. The leaf witnesses add the
+proof's size and hash, the input size, the provider allowance, the calldata
+byte composition, and a "Prague transaction estimate", the
+whole-transaction figure the admission-headroom check below uses. The
+retained tests must prove:
 
 - one refund event per successful action;
 - fixtures whose balance and action caps do not hide measured work; and
@@ -224,18 +257,21 @@ Ethereum's values are permanent or that an L2 inherits them. A transaction can
 be insufficiently refundable yet executable, or fully subsidized yet too large
 for network admission; neither conclusion follows from the other.
 
-As of the 2026-10-11 calibration, Ethereum Mainnet's
+As of the 2026-12-12 record, Ethereum Mainnet's
 [EIP-7825](https://eips.ethereum.org/EIPS/eip-7825) transaction cap was
-16,777,216 units and its observed block gas limit 60,000,000. The retained
-5,076,415-unit maximum canonical-input diagnostic occupied 30.26% of the cap
-and 8.46% of the block. Treat that as dated evidence, not a permanent
-constant.
+16,777,216 units and its observed block gas limit 59,999,943. That
+record's maximum-input witness, on `ReferenceProvider`, gave a
+5,079,973-unit estimate: 30.28% of the cap and 8.47% of the block. Treat
+that as dated evidence, not a permanent constant, and restate it from the
+current witnesses' estimate in the next record.
 
-The node pads each estimate by half again, at least 650,000 units, and stops
-the limit at the cap (`gas_limit_for` in
-`cartesi-rollups/node/src/provider.rs`). A retained maximum above about
-11.18M units (the cap over 1.5) therefore loses part of its headroom under
-the cap.
+A client that pads its gas estimates narrows this further. The sling
+validator node, as of its 3.0.0-beta.1 release, pads each estimate by half
+again, at least 650,000 units, and stops the limit at the cap, so a retained
+maximum above about 11.18M units (the cap over 1.5) would lose part of its
+headroom there. The rule is the node's: read it in the sequencer
+repository (`sling/node/src/provider.rs`, `gas_limit_for`) before relying
+on the figure.
 
 ## 5. Change an allocation
 
@@ -246,11 +282,11 @@ For one action family:
 3. rerun the report on the candidate;
 4. recompute every legal terminal sequence and each role-specific maximum,
    and update the policy checkpoint in `RefundReserve.t.sol`;
-5. recompute work reserves and join bonds for supported heights, and the
-   node README's funding floor, which counts the bonds and the largest
-   whole-transaction diagnostic; and
+5. recompute work reserves and join bonds for supported heights, and state
+   them in the changelog with the largest whole-transaction diagnostic: a
+   validator's funding floor is derived from both; and
 6. record the environment, measurements, derived values, tests, and
-   deployment-artifact status.
+   the deployment addresses that moved.
 
 Never select less than the maximum rounded recommendation.
 
@@ -276,19 +312,20 @@ a new action or legal sequence is structural: enumerate it in production and in
 the independent accounting tests.
 
 There is no separately maintained bond value. A constants-only change leaves
-the ABI and storage layout unchanged but changes bytecode. Regenerate and
-review deployment artifacts and every CREATE2-derived address before release.
+the ABI and storage layout unchanged but changes bytecode. Every CREATE2-derived
+address moves with it: the release job simulates the deployments and
+uploads the addresses, so compare its archive with the previous release's
+before releasing.
 
 ## 7. Validate compatibility and behavior
 
 Run at least:
 
 ```bash
-direnv exec . just prt-contracts::check-fmt
-direnv exec . just test-prt-gas
-direnv exec . just prt-contracts::test-disputes
-direnv exec . just rollups-contracts::test
-direnv exec . just prt-contracts::compatibility-hashes
+just check-fmt
+just test-gas
+just test-disputes
+just compatibility-hashes
 git diff --check
 ```
 
@@ -300,17 +337,18 @@ addresses. These hashes expose impact rather than promising that internal
 values remain equal, and they do not substitute for inspecting an unexpected
 diff.
 
-Do not modify the off-chain node in a gas-calibration commit. A proof-format or
-geometry change that requires client coordination belongs in its own review
-sequence.
+A gas-calibration change moves allocations and nothing else. A proof-format
+or geometry change, which every client must follow, belongs in its own change
+and its own release.
 
 ## 8. Record a constant change
 
-Record only when a `Gas.sol` constant changes. A run whose witnesses pass
-needs no record. Record:
+Record when a `Gas.sol` constant changes, and when the pinned Forge release
+does (section 1). Any other run whose witnesses pass needs no record.
+Record:
 
 - candidate revision and clean state;
-- toolchain, compiler settings, lockfile, dependencies, submodules, OS, and
+- toolchain, compiler settings, lockfile, dependencies, OS, and
   architecture;
 - supported geometry and proof/input envelope;
 - every retained measurement, margin, selected allocation, and deliberately
@@ -320,12 +358,12 @@ needs no record. Record:
 - the active per-transaction and block gas limits, plus the maximum retained
   whole-transaction diagnostic and its headroom against both;
 - whether economic policy constants changed;
-- focused, dispute, and downstream test results;
+- gas, dispute, and state-transition test results;
 - exact refund-formula and callback results;
 - ABI compatibility plus storage and bytecode impact; and
-- deployment-artifact regeneration status.
+- the deployment addresses that moved.
 
-Create a new dated record. Do not rewrite an older one to make history
+Create a new dated record under `docs/reviews/`. Do not rewrite an older one to make history
 appear continuous.
 
 ## Recalibration triggers
@@ -338,69 +376,86 @@ Repeat the complete procedure after changes to:
 - production counters, callbacks, locks, or the refund modifier;
 - supported geometry or Merkle proof lengths;
 - state-transition implementation or accepted proof encoding;
-- data-provider or InputBox representation and maximum size;
+- the leaf-proof envelope (the largest input or the provider allowance), or
+  a deployment's provider measuring above the allowance;
 - target-chain transaction or block gas limits and calldata repricing; or
 - the set of supported successful branches.
 
-A small diff is not an exemption: rerun `just test-prt-gas`. The one-sided
+A small diff is not an exemption: rerun `just test-gas`. The one-sided
 witnesses decide whether a constant must move.
 
-## Leaf proofs and InputBox changes
+## Leaf proofs and the data provider
 
 `WIN_LEAF_MATCH` is configured as a provisional reference-path subsidy, not a
-finite proof-class ceiling. Its selected witness uses the largest canonical
-input currently reachable through the production InputBox, then executes the
-full `Tournament.winLeafMatch -> CartesiStateTransition -> DaveConsensus ->
-InputBox` path. This is compatible with the refund's role as a bounded aid to
-altruistic validation; it must be documented honestly.
+finite proof-class ceiling. It is selected for an envelope of two numbers,
+which `LeafProofEnvelope` states
+(`test/fixtures/ReferenceProvider.sol`): the largest input
+(`INPUT_BYTES`), and what the data provider's call may cost its caller at it
+(`PROVIDER_GAS`). The selected witness runs `Tournament.winLeafMatch ->
+CartesiStateTransition -> ReferenceProvider` on the proof the emulator logs
+for an input of that size, and `ReferenceProvider` spends the allowance. This
+is compatible with the refund's role as a bounded aid to altruistic
+validation; it must be documented honestly.
 
-The retained full-stack matrix also covers ordinary uarch steps, resets,
-rejected-input reverts, small and representative in-range inputs, the
-out-of-range fixpoint, both expensive winner orientations, nonzero divergence,
-match deletion, and dangling re-pairing. It uses exact InputBox event bytes and
-pins the first payload above the maximum as rejected. FFI execution is serial
-because the machine snapshot helper is not safe for concurrent writers.
+`ReferenceProvider` stands for a provider's cost, not for its algorithm: it
+keeps each input's hash and Merkle root, binds the input by the hash, answers
+the root, and spends the allowance. Its own test holds its call's cost between
+the allowance and the allowance plus 1,000 units, so a witness that passes
+with it covers any provider whose call costs no more than the allowance.
 
-Before claiming a comprehensive ceiling, retain full-entry-point witnesses for:
+The envelope was chosen for the Cartesi Rollups contracts as they stood when
+the consensus contracts left this repository (2026-12): their InputBox
+admitted inputs of at most 65,536 bytes, and the allowance was set just
+above what `DaveConsensus.provideMerkleRootOfInput` cost at the largest of
+them. Whether a provider still fits is its owner's to state and to test.
+The project that owns a provider keeps the test that holds it to the
+envelope: its largest input is at most `INPUT_BYTES`, and
+`LeafProofEnvelope.providerGas` at that input is at most `PROVIDER_GAS`. For
+the consensus contracts that test is in rollups-contracts
+(`test/consensus/dave/DaveConsensusProviderGas.t.sol`; the statement is in
+`docs/dave-consensus.md`, "What else a change must keep true"). The
+measurement must find the provider, and what it reads, untouched in the
+transaction, as a leaf proof does: the function's NatSpec says how. When that
+test fails, or the envelope has to grow, the allowance moves here first and
+the witnesses run; an allocation moves only if one of them fails.
 
-- an ordinary uarch step;
-- reset and revert boundaries;
-- in-range input boundaries at small, representative, and maximum supported
-  sizes;
-- the out-of-range input fixpoint; and
-- every supported halt and exception outcome.
+As of the restatement of `Gas.WIN_LEAF_MATCH` in the changelog (2026-12-04,
+no constant moved) the envelope adds no headroom to the one the
+allocation had. The allowance of 2,081,000 sits a few hundred units above
+the provider call it was set from; that margin is measured in
+rollups-contracts by the test named above, and is theirs to report. The
+maximum witness's reviewed minimum measured 5,535,593 against the
+allocation's 5,536,000. A compiler or dependency change on either side can
+use up either margin. Treat these as dated evidence.
 
-Cover both winner orientations and material successful Tournament states:
-no timeout, nonzero Match deletion, and dangling re-pairing. Leaf proofs reject
-once either clock expires, so the timeout boundary belongs in semantic
-rejection tests rather than a successful gas witness. An isolated transition
-maximum is not necessarily the Tournament maximum.
+The `WIN_LEAF_MATCH` row of the table in section 3 lists what the retained
+matrix covers. A witness whose proof opens an input measures PRT's work at
+that input plus the whole allowance, whatever the input's size. Leaf proofs
+reject once either clock expires, so the timeout boundary belongs in
+semantic rejection tests rather than a successful gas witness, and an
+isolated transition maximum is not necessarily the Tournament maximum.
 
-The current evidence still does not enumerate every honest instruction/access
-shape or retain a gas witness for every terminal halt or exception outcome.
+One class is not retained: a gas witness for each terminal halt and
+exception outcome. With that missing, and with no enumeration of every
+honest instruction and access shape, there is no comprehensive ceiling to
+claim.
+
 `CartesiStateTransition` requires the canonical access-log buffer to be
-consumed completely,
-and the adapter retains a regression that rejects trailing proof bytes. An
+consumed completely, and the adapter retains a regression that rejects
+trailing proof bytes. An
 input position with no input rejects any supplied input bytes, so the proof's
 length is fixed. The remaining open proof and input classes prevent a universal
 finite ceiling claim; explicit size bounds may be a prerequisite.
 
-The current InputBox path stores a hash, then resubmits the encoded input during
-a dispute so the provider can authenticate and Merkleize it before the state
-transition consumes its root and logical length. A pre-Merkleized InputBox would
-move that work to input submission and remove it from the dispute path. Its
-commitment must authenticate both the Merkle root and logical input length;
-zero padding can otherwise give different logical inputs the same root.
-
-If pre-Merkleization enters scope:
-
-1. measure submission cost separately;
-2. replace the old input-boundary witnesses rather than mixing representations;
-3. rerun every full `winLeafMatch` witness;
-4. recompute terminal allocations, reserves, and bonds;
-5. record proof length and byte composition, which the refund counts per
-   byte; and
-6. compare aggregate cost paid for every input with the rare-dispute saving.
-
-That makes the InputBox change an explicit protocol tradeoff rather than an
-undocumented response to one gas measurement.
+As of 2026-12 the Cartesi Rollups InputBox stores a hash, and the encoded
+input is resubmitted during a dispute so the provider can authenticate and
+Merkleize it before the state transition consumes its root and logical
+length. That work is nearly all of the allowance. A pre-Merkleized InputBox
+would move it to input submission and remove it from the dispute path; its
+commitment would have to authenticate both the Merkle root and the logical
+input length, since zero padding can otherwise give different logical
+inputs the same root. Whether that trade is worth it, the cost paid on every
+input against a saving in rare disputes, is for the project that owns the
+InputBox to weigh. Here it would mean a restated allowance and a rerun of
+every `winLeafMatch` witness, as above, and then the choice of lowering
+`WIN_LEAF_MATCH`, and the reserves and bonds with it.

@@ -24,9 +24,6 @@ with, and some of those name nothing on main.
 
 ## Reviews
 
-- [`2026-07-09-e2e-suite-economics/`](2026-07-09-e2e-suite-economics/) - e2e
-  suite measurements and incident case studies, moved verbatim from
-  docs/test-harness.md; the living summary stays there.
 - [`2026-07-21-prt-dispute-game/`](2026-07-21-prt-dispute-game/) - Solidity PRT
   dispute-game security, correctness, documentation, testing, and abstraction
   review.
@@ -65,13 +62,18 @@ with, and some of those name nothing on main.
   - every allocation recalibrated after the event extension, with retained
     witnesses for the dangling-survivor standing branches and lower bonds.
 - [`2026-10-13-prt-cyber-verification/`](2026-10-13-prt-cyber-verification/)
-  - the Cyber Verification campaign on `prt/contracts`: threat model, one
-  reproduced finding (the one-level in-flight reserve), sixteen priced or
+  - the Cyber Verification campaign on the PRT contracts (then under
+  `prt/contracts/`): threat model, one reproduced finding (the one-level in-flight reserve), sixteen priced or
   documentary leads, the honest-survival search, adapter composition at the
   epoch extremes, mutation and exploit-class evidence, and the honest node's
   composition contract.
 - [`2026-11-10-contracts-audit/REVIEW.md`](2026-11-10-contracts-audit/REVIEW.md)
-  - the second whole-boundary audit: four independent reads of `prt/contracts`
-  with no defect, the leaf handover executed and priced, the compiler pin
+  - the second whole-boundary audit: four independent reads of the PRT
+  contracts with no defect, the leaf handover executed and priced, the compiler pin
   against a newly disclosed optimizer bug, and a first read and a stateful
-  model of the rollups consensus contracts, whose phase is still open.
+  model of the rollups consensus contracts, whose settlement phase the
+  record left open and which have since left this repository.
+- [`2026-12-12-prt-foundry-1.10.1-gas-record/`](2026-12-12-prt-foundry-1.10.1-gas-record/)
+  - the accepted gas record at Foundry 1.10.1 and forge-std 1.17.0: the new
+    release hashes, every retained witness, no allocation changed, and the
+    admission figures restated on the reference provider.

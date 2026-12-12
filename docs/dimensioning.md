@@ -6,6 +6,14 @@ node rewrite. The reasoning is the load-bearing part: new dimensioning
 questions will appear, and the rule must be re-derivable from it, not
 just remembered.
 
+The constants are priced against what an honest participant and the
+application can do, so this document states what the contracts require of
+each. Where it gives a measured figure for a validator client, the figure is
+dated evidence and names what measured it: unless it says otherwise, the
+sling validator node, on the machine and emulator version stated, as the node
+stood when it left this repository (2026-12). How a client meets a
+requirement is the client's document, not this one.
+
 ## The trust boundary
 
 Two different actors shape a dispute's cost, with different trust:
@@ -30,9 +38,7 @@ mechanisms (requiring emulator support) are future research, far off.
 Until then the assumption is explicit: the app developer is trusted,
 and trusted specifically to keep input-reachable behavior disputable.
 The developer also authors the template machine, which must carry the
-deployed step's pristine uarch (docs/computation-hash.md). The node reads a
-yield as the step does, from the HTIF header alone, so a guest's malformed
-yield length cannot stop it.
+deployed step's pristine uarch (docs/computation-hash.md).
 
 ## One delay ledger, one reference price
 
@@ -46,23 +52,19 @@ stall, a provider or relay outage, a restart, and the time an operator takes
 to answer a page. The ledger counts blocks, the contracts' clock: an Ethereum
 halt freezes every clock, while an OP Stack sequencer outage is charged when
 the chain resumes (a lead). `C` is a week of Ethereum blocks and hours on the
-testnet deployments. The node reports the delays it can see (a stale latest
-or finalized head, a call still overdue after `G`) and works around none of
-them. Nor does it compare its own latency with `G`: a slow poll or
-preparation draws on `C` like any other delay, and each action logs how long
-its preparation took. The operator duties that keep delays short (a
-supervisor that never gives up, redundant providers outside the node, someone
-answering pages) are in the node README. A finality stall while blocks
-continue holds ingestion, joins, refunds and completion, not a joined match's
-responses, which read latest. Past a join's own budget (`T + G` for a child,
+testnet deployments. A client's own latency is on the same ledger: a slow
+poll or preparation draws on `C` like any other delay. A finality stall
+while blocks continue holds joins, which a correct client makes only from
+finalized state, not a joined match's responses, which read latest. Past a join's own budget (`T + G` for a child,
 `G` at the root) it draws on `C`, so one that outlasts what remains of `C`
 loses the join: a child its match seals, or a new epoch's root, which also
 waits for the runner to execute the inputs the stall held back.
 
 One reference price. The cheapest loss the model accepts is the
-aggregate-throughput attack (below): inputs that outrun the honest runner. The
-runner pays a fixed overhead per input, accepted or rejected, whatever the
-application does (node-architecture.md, Storage). The root join may land up to
+aggregate-throughput attack (below): inputs that outrun the honest runner, the part
+of a validator node that executes inputs as they arrive. A runner pays a
+fixed overhead per input, accepted or rejected, whatever the application
+does; the figures below are the sling node's. The root join may land up to
 all of `C` past its own `G`; the rest of the root allowance is the reserve and
 the refills the correct clock still needs after it (ClockBudgets). At the
 0.14-0.2 s measured on macOS, that `C + G` (a week and five minutes), less a
@@ -74,18 +76,25 @@ and bonds do not. The testnets, with `C` of 8 hours and free gas, have no such
 price. An attack that fills a resource (disk, links, memory, provider quota)
 for less than that is a wall to close; one that costs more, or is out of
 model, is a door, and a guard against it is not worth its code. These figures
-use emulator v0.22.0 on one macOS machine. On v0.23 that machine measures 15
-to 23 ms per input (measurements/measurements.md), under the threshold
-below, so the price is due its re-derivation, on the Linux measurement with
-the runner and a dispute sharing cores and the disk under pressure
-(todo.md).
+are the sling node's runner on emulator v0.22.0, on one macOS machine. On
+v0.23 the same runner on that machine measures 15 to 23 ms per input, under
+the threshold below, so the price is due its re-derivation, on the Linux
+measurement with the runner and a dispute sharing cores and the disk under
+pressure (todo.md). The node's figures in this document are recorded with
+the node, in the sequencer repository: the whole times per input and the
+rates in `sling/docs/measurements/measurements.md` ("The runner per input"),
+what they are made of in `sling/docs/node-architecture.md` ("Storage"), and
+the node-versus-emulator measurement in
+`sling/docs/measurements/node-vs-emulator.md`. The v0.22.0 figure has no
+record of its own there; the architecture document keeps the largest part of
+it, a reload of about 130 ms.
 
 The input cap bounds what one seal owes the runner: at most `2^24 x t`, where
 `t` is the runner's whole time per input, the node's overhead plus the
 application's cheapest dismissal. Below `(C + G) / 2^24`, about 36 ms per
 input where `C` is a week and 1.7 ms on the testnets, inputs alone no longer
 outrun the root join, provided the snapshot disk keeps up (a full epoch keeps
-2^24 / gap boundaries, 262,144 at the default gap). That closes the loss
+2^24 / gap boundaries, 262,144 at a gap of 64). That closes the loss
 bought with gas alone, not the drain: a full epoch still draws up to
 `2^24 x t` from that epoch's `C`, less the time the chain takes to carry it,
 and the ledger counts that drain like any other delay. On macOS with
@@ -95,34 +104,37 @@ days (63% of a week), and the runner executes about 44 such inputs a second
 where Ethereum carries at most about 165, so it does not keep up as
 they land there (a lead: gas limits move). A lead points the other way on
 Linux: the emulator team's XFS figures put an input on a fresh reflinked
-clone near 40 ms, over the threshold (todo.md). Below the threshold the
-reference price must be re-derived from the next wall, the drain combined with
-other delays or the snapshot disk, not re-measured (todo.md).
+clone near 40 ms, over the threshold (the lead, and the measurement that
+would settle it, are in the sequencer repository's
+`docs/review/register.md`, "Before a release that is audited"). Below the
+threshold the reference price must be re-derived from the next wall, the
+drain combined with other delays or the snapshot disk, not re-measured
+(todo.md).
 
 Inputs past the cap wait in order for later epochs. How far behind the runner
 is when a spill epoch seals is bounded by an argument, not by a measurement.
 Its premises: a root tournament gives no result before its allowance has run,
 so each seal comes at least a root allowance after the last; and the runner
-starts a spill epoch only once the one before is both finished and sealed (it
-idles on a full open epoch and rolls at the seal). Then below the threshold,
-of the backlog that was already pending when the epoch before it sealed, a
-spill epoch owes at its own seal never more than the first did, and nothing
-below about 18 ms per input where `C` is a week (half the root allowance over
-2^24). The bound covers that backlog only. Outside it, at any pace: an open
-tail shorter than the snapshot gap is never executed before its epoch seals,
-since the runner plans an open epoch in full batches (with one input past
-the cap at a seal, that input waits for the next seal); and inputs keep
+starts a spill epoch only once the one before is both finished and sealed.
+Then below the threshold, of the backlog that was already pending when the
+epoch before it sealed, a spill epoch owes at its own seal never more than
+the first did, and nothing below about 18 ms per input where `C` is a week (half the root allowance over
+2^24). The bound covers that backlog only. Outside it, at any pace: whatever
+a runner leaves unexecuted of an open epoch (one that executes in whole
+snapshot gaps leaves a tail shorter than the gap; with one input past the
+cap at a seal, that input waits for the next seal); and inputs keep
 arriving during the epoch, up to the block of the acceptance that seals it.
 Which side of either figure a deployment's `t` falls on waits for the
-Linux measurement (todo.md). The wait itself holds
+Linux measurement (the same register item). The wait itself holds
 no honest action past its `G`, so it draws nothing from `C`: it is application
 latency, which the model does not bound. Each full epoch ahead of an input
 delays its settlement by at least a root allowance (a week plus 140 minutes
-where `C` is a week), plus the claim staging period unless every sentry
-agrees. A flood buys that for every later input per 5.06e11 gas (2^24 x
+where `C` is a week), plus the consensus contracts' claim staging period unless
+every sentry agrees. A flood buys that for every later input per 5.06e11 gas (2^24 x
 30,184: 506-5,064 ETH on Ethereum at 1-10 gwei, 0.51-5.1 ETH on an L2), 3.9 to
 5.6 times the reference price, so by the rule above it is a door: recorded
-here, not guarded.
+here, not guarded. The verdict is as provisional as the price it is measured
+against, the v0.22 figure that is due its re-derivation.
 
 Evenly distributed effort. The trusted application's work arrives spread over
 the epoch enough for the runner to keep up: one input that runs for days at
@@ -130,7 +142,7 @@ the end of a quiet week breaks the root build, and the per-input contract
 (below) excludes it. Inside a leaf the average-density clause of the rule
 plays the same role. The adversary also chooses when, so it can concentrate
 contract-respecting load into a leaf build or a response: hardware is sized
-for the runner and the Hero together, not for an idle host.
+for executing inputs and playing a dispute together, not for an idle host.
 
 ## The rule
 
@@ -149,8 +161,9 @@ to the average case.
   slot; the heaviest instruction measured on v0.21, `sfence.vma`, takes
   17,595 usteps, about 60 times below it (one workload on one machine;
   re-measure with the validator-grade run, todo.md).
-  DaveConsensus enforces the input span structurally: sealing takes at most
-  2^24 pending inputs, leaving any excess for later epochs. This protects
+  The input span is the consensus contract's to enforce: it must seal at
+  most 2^24 pending inputs into one epoch and leave any excess for later
+  epochs. This protects
   representation and prevents finalizing inputs the step cannot feed. Input
   floods below the cap remain priced against the reference price; keeping up
   with them is the separate throughput assumption.
@@ -159,9 +172,10 @@ to the average case.
   aggregates - sums of per-step costs over whole gaps. Rare heavy
   instructions vanish into a sum of millions of terms. The honest
   program lives at the average (typical code runs ~50 executed usteps
-  per big cycle against the 2^20 span, a factor of ~20,000; even the
-  deliberately instruction-heavy stress workload measures ~566 - see
-  the density labels in docs/measurements/constants.md), and the trusted
+  per big cycle against the 2^20 span, a factor of ~20,000, a lead with no
+  record kept here; even the deliberately instruction-heavy stress workload
+  measures ~566, the density label in docs/measurements/constants.md), and
+  the trusted
   party authors that distribution. So clocks are sized to average density
   plus a hardware slack factor - not to the worst instruction
   repeated wall to wall, which is precisely the un-disputable machine
@@ -210,23 +224,20 @@ adversary will find it.
 | which gap / which leaf gets disputed | - | dispute adversary | worst location |
 
 The halt/exception protocol gap found on 2026-07-15 is closed at the
-emulator and solidity-step boundary since v0.21 and v0.15. SendCmioResponse is total:
-an advance response to a machine that is not waiting on an RX_ACCEPTED manual
-yield is a provable no-op. The step reads only the pending yield, never the
-halt flag or the input budget, so exception and unexpected manual yields are
-terminal fixed points at big cycle boundaries, and so are halt and mcycle
-overflow when no manual yield is pending; later input windows remain
-claimable. An RX_ACCEPTED yield takes the next input even on the budget's last
-cycle (mcycle == imcyclemax), which renews the budget unless it is already
-saturated at 2^64 - 1, where the fed machine is an overflow fixed point at
-once. Rejection is the one nonterminal manual outcome: the closing uarch reset
-substitutes the recorded pre-input root, even on the budget's last cycle,
-after which the next input can be fed normally.
+emulator and solidity-step boundary since v0.21 and v0.15. The send
+primitive is total and the step reads only the pending yield, so every
+window-opening transition is defined:
+exception and unexpected manual yields are terminal fixed points at big
+cycle boundaries, and so are halt and mcycle overflow when no manual yield
+is pending; rejection is the one nonterminal manual outcome; later input
+windows remain claimable. computation-hash.md ("Checkpoint and revert")
+states the rules, the budget's last cycle and its saturation included.
 
 At uarch granularity, terminal fixed points still have the usual idle-churn
 span followed by reset; they are constant only at big-cycle boundaries and
-coarser samples. Keep contract transition tests for every terminal reason and
-the emulator computation-hash corpus in the release gate. In particular, do
+coarser samples. Keep contract transition tests for every terminal reason in
+the gate here; a client keeps the emulator's computation-hash corpus in its
+own. In particular, do
 not infer leaf semantics only from the big-machine run break reason.
 
 ## Per-input compute contract
@@ -239,8 +250,9 @@ one input is replayed, never cached, by three honest actions:
 - A root-level response inside an input runs that input from its boundary,
   sampling at the root stride. The first such response also replays the
   inputs between the last kept snapshot and the disputed one, up to
-  `--snapshot-gap-inputs - 1` of them (64 by default, chosen by the
-  operator). That work must fit `G`.
+  one less than the client's snapshot gap, which its operator chooses (the
+  figures below take 64, the default of the sling node they were measured
+  with). That work must fit `G`.
 - A join's positioning and a leaf proof replay the disputed input's prefix
   from its boundary.
 
@@ -250,13 +262,13 @@ hardware slack 2), the hash-cost curve in docs/measurements/constants.md
 at stride 2^38 (its 2^18 row: 557 us of run plus 370 us of root hash per 2^18
 big cycles). Replaying whole inputs is one unbroken run, which its long rows
 put at about 1.1 ns per big cycle, close to the positioning in
-docs/measurements/node-vs-emulator.md. With `G` halved by the slack to 150 s,
+the sling node's node-versus-emulator measurement. With `G` halved by the slack to 150 s,
 the contract is near 2^35.3 big cycles per input at a gap of 1
-(150 s / 3.5 ns), and near 2^30.9 at the default gap of 64 (63 replayed
+(150 s / 3.5 ns), and near 2^30.9 at a gap of 64 (63 replayed
 inputs and one sampled: 150 s / (63 x 1.1 + 3.5) ns), where the prefix
-replay dominates. Each replayed input also pays the node's fixed overhead
-(15 to 23 ms of whole time per input on macOS with emulator v0.23; its Linux
-re-measurement is due), about 0.9-1.4 s of the 150 s at the default gap, and
+replay dominates. Each replayed input also pays a node's fixed overhead (the
+sling node's: 15 to 23 ms of whole time per input on macOS with emulator
+v0.23; its Linux re-measurement is due), about 0.9-1.4 s of the 150 s at that gap, and
 that overhead alone caps any gap near `G / (2 x overhead)`. The gap also
 bounds the open tail a seal leaves unexecuted, which the root join waits for.
 These are estimates on one workload; a re-measurement on validator-grade
@@ -264,7 +276,7 @@ hardware confirms or replaces them. Heavy applications lower the gap, which
 trades disk for the contract: at gap 1 a flood of cheap inputs makes one
 snapshot each, so it fills disk at about a hundredth of the reference price,
 and a heavy application needs boundaries spaced by work as well as count
-(todo.md) before it runs at a low gap in production.
+before it runs at a low gap in production.
 
 An overrun is charged to the honest clock beyond `G` and draws on `C`: it
 spends censorship tolerance before it loses a dispute. Past the contract, as
@@ -274,9 +286,9 @@ past the other out-of-model bounds, the protocol promises nothing.
 
 The per-input contract bounds one input. The root join window bounds their
 sum. The root allowance `C + 2G + (L - 1)(T + 2G)` holds no term for building
-the level-0 commitment, because the node computes it while the inputs arrive,
-so the honest root join assumes the node has kept up with the epoch's inputs
-when the epoch seals. The input author is untrusted, and sealing takes up to
+the level-0 commitment, because a validator node computes it while the inputs
+arrive, so the honest root join assumes the node has kept up with the
+epoch's inputs when the epoch seals. The input author is untrusted, and sealing takes up to
 2^24 pending inputs at the acceptance block, so an epoch's total compute is
 adversarial even when every input respects the per-input contract. A backlog
 at the seal longer than the root join's window (One reference price, above)
@@ -290,10 +302,11 @@ node's catch-up after a burst. An app meets it the way it meets the per-input
 contract, by design: it meters effort per input and prices it, with prices
 that rise as the epoch's effort is consumed, so that underpriced inputs are
 dismissed cheaply. Inputs that execute nearly instantly do not make it slack:
-the node pays its fixed per-input overhead on every input, accepted or
-rejected. On macOS with emulator v0.23 the runner tops out near 67 inputs per
-second on an accepted echo stream and near 44 on a rejected one (a handful on
-v0.22.0), and the adversary picks the slower, whatever the application does.
+a node pays its fixed per-input overhead on every input, accepted or
+rejected. On macOS with emulator v0.23 the sling node's runner topped out
+near 67 inputs per second on an accepted echo stream and near 44 on a
+rejected one (a handful on v0.22.0), and the adversary picks the slower,
+whatever the application does.
 An app's pricing can dismiss an input but not that overhead. The contract
 therefore binds for every
 application, at the reference price above, while t exceeds the threshold (One
@@ -421,32 +434,36 @@ or a formal recursive delay theorem. Any corresponding leniency toward a
 correct participant is incidental, not the security rationale.
 
 The canonical table is two levels, `log2step = [38, 0]` and
-`height = [54, 38]`: the `T = 60` derivation in
-docs/measurements/constants.md, which prices the leaf on the node's bulk
-collection path with hardware slack 2, deployed with `T = 120 minutes` for
-double slack. On Ethereum it gives one week plus 140 minutes. The three-level
-table (`[44, 27, 0]` / `[48, 17, 27]`) predates the current measurement
-tooling and is not a `T = 30` derivation; it remains the devnet test table
-that CI and local tests run, at `T = 30 minutes`.
+`height = [54, 38]`, deployed with `T = 120 minutes`. The Cartesi Machine's
+maintainers calculated it (stated as of 2026-12; no record of the
+calculation is in this repository). The measurement in
+docs/measurements/constants.md, which prices the leaf on the sling node's
+bulk collection path with hardware slack 2, derives the same shape at
+`T = 60`, so the deployed budget is twice the one that measurement needs:
+double slack. On Ethereum the table gives one week plus 140 minutes. The
+three-level table (`[44, 27, 0]` / `[48, 17, 27]`) predates that measurement
+and is not a `T = 30` derivation; it remains the test table the devnet
+deployment serves (`script/DevnetGeometryDeployment.s.sol`), with clocks of
+its own stated in blocks.
 `ArbitrationConstants` holds the deployed table together with its `T`.
 
 Before adopting any generated table, run the test-only whole-table validator
-under `prt/contracts/test/config/`. It checks the declared level count, positive
+(`test/fixtures/TournamentParameterTableValidator.sol`, as the suites under
+`test/config/` do). It checks the declared level count, positive
 heights and root allowance, heights and row extents strictly below 256,
-256-bit shift limits, root span, inter-level tiling, and zero leaf stride. A
+256-bit shift limits, root span, inter-level tiling, zero leaf stride, and
+that every row serves the same budgets under a root allowance that holds
+them. A
 height or row extent of 256 would require representing the span `2^256`, which
 does not fit the clients' 256-bit coordinate type. Then run a production-path
 recursive trace for the intended level count; the four-level miniature proves
 that the generic contract path can cross three child seams. These checks catch
 malformed Solidity geometry, but cannot prove cross-implementation agreement.
-The node compiles in no tournament geometry: startup reads the whole deployed
-table, validates it (the root spans the 92-bit ruler, rows tile, the leaf
-stride is zero, and the root stride lies between one big cycle and one input
-window), and pins it; the Hero checks each tournament descriptor on its path
-against the pinned row for its level. Cross-implementation commitment
-agreement at the deployed strides is a separate gate; dispute-game.md
-(tournament roles and configuration) names the evidence that carries it for
-the canonical table.
+A client is expected to compile in no tournament geometry: it reads the
+whole deployed table, validates it, and pins it.
+That a client's commitments agree with these contracts at the deployed
+strides is a separate gate, and the client's (dispute-game.md, "Tournament
+roles and configuration").
 
 `G` is not commitment-construction time. The contracts store the per-response
 value, currently five minutes, in the `responseBudget` field. A
@@ -472,24 +489,24 @@ most 7 hours 45 minutes, but only action by action. Re-pairing creates a new mat
 response discounts. The configured scalar remains five minutes, or 25 blocks
 on Ethereum.
 
-The honest node builds a child commitment from the latest view but joins
-only a child whose creation is finalized, so a join lands about `max(build, finality) +
-inclusion` after the seal, one polling interval later when the child's
-creation finalizes during the build (the tick plans from the view it took
-before building). `T + G` covers that while finality stays within `T` (13 to
+A correct client builds a child commitment from the latest view but joins
+only a child whose creation is finalized (dispute-game.md, "Tournament
+roles and configuration"), so a join lands about
+`max(build, finality) + inclusion` after the seal, and one polling interval
+later when the child's creation finalizes during the build. `T + G` covers that while finality stays within `T` (13 to
 19 minutes on Ethereum today). A finality stall while blocks
 continue holds every join the same way, and what it adds past `T` draws on
 `C`, as does the root join's one finality delay; a joined match's responses
 read latest and do not wait for it. A chain with slower finality must not reuse Ethereum's `T` without checking it.
 
-`G` must also cover the honest node's own latency: one polling interval (30
-s by default), the action's preparation (a leaf proof replays the disputed
-input's prefix, bounded by the per-input compute contract), and inclusion.
+`G` must also cover a client's own latency: one polling interval, the
+action's preparation (a leaf proof replays the disputed input's prefix,
+bounded by the per-input compute contract), and inclusion.
 A leaf proof, and the fallback timeout claim when the opponent's expiry
 overtakes it, should land together within one `G` of the seal: the two
 landings share one inclusion budget (dispute-game.md, CF-01). The strategy
 below plans the claim instead of the proof when the opponent's clock cannot
-outlive the proof; the node does not do that yet (todo.md, Node).
+outlive the proof.
 
 ## Honest survival under the budgets
 
@@ -508,9 +525,7 @@ root's start; each child join within `T + G` of the seal that created the
 child; every advance, seal, timeout claim and propagation within `G` of
 becoming due; a leaf proof and its fallback timeout claim together within
 `G` of the seal, the claim planned instead of the proof whenever the
-opponent's clock cannot outlive the proof's latency, a choice the node does
-not make yet: it claims only a timeout that has already occurred
-(todo.md, Node). Every bound is strict,
+opponent's clock cannot outlive the proof's latency. Every bound is strict,
 since a clock expires at equality. Lateness beyond a bound is censorship,
 drawn from one ledger that nothing refills.
 
@@ -542,7 +557,7 @@ pairing block forces the proof-to-timeout handover at any proof latency, so
 the proof and the claim must share one `G`. The reserve added for F-01 lifts
 that margin by `G` without changing the argument.
 
-Evidence: `prt/contracts/test/properties/HonestSurvivalInvariant.t.sol`, a
+Evidence: `test/properties/HonestSurvivalInvariant.t.sol`, a
 stateful search over the small two-level geometry with budgets one inclusion
 below the formula, the strategy above derived from production state, the
 adversary powers above, and one ledger, in both orientations at `C` of 0, 2
@@ -590,26 +605,11 @@ leaf clocks to keep consuming after the first expires: from that deadline
 through the longer clock's deadline, only the live survivor continues to lose
 time.
 
-A proof-inclusive finite-state search now exhausts `N = 1..6`, `A = 1..4`,
-`G = 0..2`, and `H = 1..3`, assuming every timeout is cleaned up in its first
-eligible block while all join, response, proof, and same-block orderings remain
-scheduler-controlled. For heights two and three, every cell in that domain has
-completion time `A` for `N = 1`; for `N >= 2`, with
-`g = min(G, A - 1)`, the observed maximum is
-
-```text
-2A - 1 + (H - 1)g
-    + (ceil(N / 2) - 1) * (A + (H - 1)g + max(g - 1, 0))
-```
-
-The last term is the winner's discount: an earlier pair can reach its leaf and
-end with a proof inside one `G`, so its survivor re-pairs with a full clock.
-
-Height one has a different two-running-clock leaf-race table. These are finite
-results, not an induction step. The model independently permits either side to
-be objectively provable and does not impose an honest strategy, so it is a
-clock-only upper envelope. A general attacker-versus-honest upper bound still
-needs an unbounded proof or counterexample.
+A proof-inclusive finite-state search exhausts a small box of single-level
+schedules under prompt cleanup. Its maxima, the formula fitted to them, and
+what they do not show are in prt-delay-bound.md (the paragraphs before
+"Two-level bound"): finite results and a clock-only upper envelope, not an
+induction step.
 
 For the canonical heights `[54, 38]`, a root match can earn at most 270
 minutes of discounts (a timeout win replaces its seal, since a sealed inner
@@ -618,18 +618,20 @@ including its win. One descent through one match at each level totals 465
 minutes. These are per-match cumulative
 ceilings, not values deposited into a clock or a whole-tournament maximum.
 
-The independent `prt/measure_constants` emulator harness and the Rust
-`just measure-level-constants` generator expose the two inputs that shape the
-level layout: maximum acceptable root slowdown and the time budget for
-constructing an inner commitment. Both derive strides and heights bottom-up;
-the Rust generator, which prices the leaf on the node's own bulk collection
-path, owns the current checked-in result and caveats in
-`docs/measurements/constants.md`. The emulator harness supplies a second
-measurement method across explicitly selected stress-ng workloads. Generator
-output is evidence for a parameter set, not a permanent constant: workloads,
-hardware assumptions, rounding, and the intended level count must travel with
-the generated table. These tools take `T` and root slowdown as inputs and
-derive strides and heights; they do not derive `G`.
+The `script/measure_constants/` emulator harness here and the sling node's
+level-constants generator expose the two inputs that
+shape the level layout: maximum acceptable root slowdown and the time budget
+for constructing an inner commitment. Both derive strides and heights
+bottom-up. Neither is the source of the deployed table: they are two checks
+of it, and each gave figures consistent with it (stated as of 2026-12; of
+the two, only a run of the node's is recorded). The node's generator, which
+prices the leaf on the node's own bulk collection path, produced the
+checked-in record and caveats in `docs/measurements/constants.md`. The
+emulator harness measures across explicitly selected stress-ng workloads.
+Generator output is evidence for a parameter set, not a permanent constant:
+workloads, hardware assumptions, rounding, and the intended level count must
+travel with the generated table. These tools take `T` and root slowdown as
+inputs and derive strides and heights; they do not derive `G`.
 
 This timing and geometry process is separate from EVM refund calibration.
 [`prt-refund-gas-calibration.md`](runbooks/prt-refund-gas-calibration.md) owns
@@ -642,7 +644,8 @@ Because clocks price the average, the average must be measured, and
 measured validly:
 
 - Measure on real workloads and label the density. An idle machine
-  churns ~43 usteps per big cycle; typical executing code runs ~50;
+  churns ~43 usteps per big cycle and typical executing code runs ~50
+  (leads: no record of either measurement is kept here);
   the instruction-heavy stress workload measures ~566 (the density
   label in docs/measurements/constants.md, and the basis for the candidate
   tables derived there); the span allows 2^20. A throughput number
@@ -656,8 +659,8 @@ measured validly:
 - Everything here is hardware-relative. A derived constant carries
   the machine it was measured on; use a reference machine or an
   explicit slack factor, and keep every derivation re-runnable
-  (`just measure-level-constants`; `just measure`;
-  docs/measurements/constants.md; docs/measurements/measurements.md).
+  (`just geometry::benchmark` here; the sling node's measurement recipes;
+  docs/measurements/constants.md).
 
 The emulator reference harness starts each selected stress-ng worker, reaches a
 post-boot RX-accepted readiness marker, releases it through the CMIO API,
@@ -682,9 +685,10 @@ protocol worst case or a representative application distribution.
   recursively from
   `log2step[i] = log2step[i + 1] + height[i + 1]`; the root slowdown budget
   selects the top stride, and `log2step[0] + height[0] = 92` closes the
-  meta-cycle span. `ArbitrationConstants.sol` holds the live result;
-  `measure.rs --constants` derives candidate tables,
-  [measurements/constants.md](measurements/constants.md) owns the integration
-  work, and the
-  [completed review](reviews/2026-07-21-prt-dispute-game/REVIEW.md) preserves
-  the decision provenance.
+  meta-cycle span. `ArbitrationConstants.sol` holds the deployed table; the
+  2026-10-09 measurement
+  ([measurements/constants.md](measurements/constants.md)) is a check the
+  table is consistent with, not its source, and the record's checklist says
+  what a new table must move together;
+  the [completed review](reviews/2026-07-21-prt-dispute-game/REVIEW.md)
+  preserves the decision provenance.

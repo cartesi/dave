@@ -1,6 +1,0 @@
-*.log
-*.log.prev
-_state*/
-_oracle*/
-_smoke/
-anvil*.json

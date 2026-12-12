@@ -23,11 +23,11 @@ We use the same guidelines for contributing code to any of our repositories, any
 This process is described in the [GitHub documentation](https://help.github.com/en/articles/creating-a-pull-request).
 Each pull request should be started against the main branch in the respective Cartesi repository.
 After a pull request is submitted the Cartesi team will review the submission and give feedback via the comments section of the pull request.
-After the submission is reviewed and approved, it will be merged into the master branch of the source.
+After the submission is reviewed and approved, it will be merged into the main branch of the source.
 Please note the below! We appreciate everyone following the guidelines.
 
 * No --force pushes or modifying the Git history in any way;
-* Use non-master branches, using a short meaningful description, with words separated by dash (e.g. 'fix-this-bug');
+* Use branches other than main, using a short meaningful description, with words separated by dash (e.g. 'fix-this-bug');
 * All modifications must be made in a pull-request to solicit feedback from other contributors.
 
 ## <a name="commit" />Commit Message Format
@@ -58,12 +58,12 @@ The [Commit Message Footer](#commit-footer) format describes what the footer is 
 
 ```
 <type>(<scope>): <subject>
-  │       │          │
-  │       │          └─⫸ Summary in present tense. Not capitalized. No period at the end.
-  │       │
-  │       └─⫸ Commit Scope: Check the available scopes of the repository.
-  │
-  └─⫸ Commit Type: build|feat|fix|test|perf|refactor|docs|style
+  |       |          |
+  |       |          +-> Summary in present tense. Not capitalized. No period at the end.
+  |       |
+  |       +-> Commit Scope: Check the available scopes of the repository.
+  |
+  +-> Commit Type: build|feat|fix|test|perf|refactor|docs|style|ci|chore
 ```
 
 The `<type>` and `<summary>` fields are mandatory, the `(<scope>)` field is optional.
@@ -81,6 +81,8 @@ Must be one of the following:
 * **refactor**: A code change that neither fixes a bug nor adds a feature
 * **docs**: Documentation only changes
 * **style**: Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc)
+* **ci**: Changes to the CI workflow and its actions
+* **chore**: Maintenance that fits none of the above
 
 When a commit fits multiple types, the list also serves as hierarchy of what type should be used, e.g. if a commit introduces a feature and its tests, it's a `feat`.
 

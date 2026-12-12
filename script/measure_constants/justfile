@@ -1,0 +1,16 @@
+set positional-arguments
+
+# list the curated stress-ng benchmark workloads
+[script]
+list-workloads:
+  ./benchmark.sh list
+
+# prepare and probe each selected active workload state (defaults to all)
+[script]
+check-fixtures *WORKLOADS:
+  ./benchmark.sh check "$@"
+
+# derive emulator-level tournament geometry for explicitly selected workloads
+[script]
+benchmark *WORKLOADS:
+  ./benchmark.sh run "$@"

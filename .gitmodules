@@ -1,6 +1,0 @@
-[submodule "machine/step"]
-	path = machine/step
-	url = https://github.com/cartesi/machine-solidity-step
-[submodule "machine/emulator"]
-	path = machine/emulator
-	url = https://github.com/cartesi/machine-emulator

@@ -11,7 +11,10 @@ fail() {
     exit 1
 }
 
+# The lock as the pinned Foundry writes it, with its format's version first.
 cat >"${fixture}/soldeer.lock" <<'EOF'
+version = 2
+
 [[dependencies]]
 name = "@openzeppelin-contracts"
 version = "5.5.0"

@@ -1,0 +1,48 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["dependencies"]
+auto_detect_remappings = false
+via_ir = true
+optimizer = true
+optimizer_runs = 200
+
+remappings = [
+    "@openzeppelin-contracts-5.5.0/=dependencies/@openzeppelin-contracts-5.5.0/",
+    "cartesi-machine-solidity-step-0.17.0/=dependencies/cartesi-machine-solidity-step-0.17.0/",
+    "forge-std-1.17.0/=dependencies/forge-std-1.17.0/",
+    "prt-contracts/=./src",
+    "step/=dependencies/cartesi-machine-solidity-step-0.17.0/",
+]
+
+solc_version = "0.8.38"
+evm_version = "prague"
+# Foundry's default since 1.8 is true: each call a test makes then runs as a
+# transaction of its own. The witnesses of test/gas read the gas around the
+# measured call and add the transaction's intrinsic cost themselves; under
+# isolation that reading already holds it, and the estimate counts it twice.
+isolate = false
+fs_permissions = [{ access = "read-write", path = "deployments" }]
+
+[profile.default.fuzz]
+runs = 256
+
+[soldeer]
+remappings_location = "config"
+
+[lint]
+# require-revert-in-loop: no loop under src/ reaches a require. The lint
+# follows the tests' loops into the library functions they call, and names
+# those functions' lines.
+exclude_lints = ["incorrect-shift", "require-revert-in-loop"]
+
+[fmt]
+line_length = 80
+tab_width = 4
+sort_imports = true
+single_line_imports = true
+
+[dependencies]
+forge-std = "1.17.0"
+"@openzeppelin-contracts" = "5.5.0"
+cartesi-machine-solidity-step = { version = "0.17.0", git = "https://github.com/cartesi/machine-solidity-step.git", tag = "v0.17.0" }

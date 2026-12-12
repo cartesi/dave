@@ -1,86 +1,76 @@
-# Dave knowledge base
+# PRT knowledge base
 
-Prose documentation for things the code cannot say on its own: domain
-invariants, cross-component protocols, and design rationale. Code-level
-detail belongs in code comments; agent-facing directives belong in
-`AGENTS.md` files. Everything here follows the repo's documentation
-stance: the code is the source of truth, and these files state invariants
-and reasons, not restatements of code structure.
+Prose documentation for things the code cannot say on its own: protocol
+invariants, the assumptions the contracts make of the parties around them,
+and design rationale. Code-level detail belongs in code comments;
+agent-facing directives belong in [`AGENTS.md`](../AGENTS.md). The code is
+the source of truth, and these files state invariants and reasons, not
+restatements of code structure.
+
+What these documents state, and what they leave out. They state what the
+contracts define (the game, the commitment, the clocks, the bonds) and what
+the contracts require of the parties around them: an honest participant, the
+application, and the consensus contract that creates a root tournament. They
+do not say how a validator client or a consensus contract meets those
+requirements; that is documented with the consumer, and a document here does
+not depend on one there. The reason is who can falsify what: a document
+lives with the code that can make it false, and nothing in this repository
+can make a statement about a client true, or notice when it stops being
+true. Where an argument here needs a fact about a client, it states the
+requirement, and gives a measured figure as dated evidence that names what
+measured it. What would reopen this: a client or a consensus contract coming
+back to this repository, where its tests could hold such a statement; or a
+requirement that cannot be stated without describing one client's design,
+which would mean the contracts assume that client and should say so.
 
 Reading order for newcomers:
 
 1. [glossary.md](glossary.md) - the vocabulary (ustep, meta-cycle,
    dangling commitment, ...).
-2. [dispute-game.md](dispute-game.md) - the implemented PRT tournament,
-   clocks, recursive disputes, economics, and paper differences.
-3. [epoch-lifecycle.md](epoch-lifecycle.md) - inputs, epochs, tournaments,
-   settlement; the system end to end.
-4. [computation-hash.md](computation-hash.md) - how commitments are built;
-   the micro-architecture gymnastics. The most load-bearing document here.
-5. [dimensioning.md](dimensioning.md) - the trust model and the
-   worst-vs-average dimensioning rule; the reasoning behind every clock,
-   span, and constant.
-6. [node-architecture.md](node-architecture.md) - the Rust node's workers,
-   SQLite boundary, dispute engine, and known-debts inventory.
-7. [test-harness.md](test-harness.md) - the Lua e2e orchestration, the
-   cross-implementation oracle, and coverage gaps.
-8. [build-system.md](build-system.md) - setup/build pipeline, the open
-   bindings question, and the resolved emulator-provider policy.
+2. [dispute-game.md](dispute-game.md) - the implemented tournament: its
+   lifecycle, clocks, recursive disputes, economics, and where it differs
+   from the papers.
+3. [computation-hash.md](computation-hash.md) - what a commitment is: the
+   coordinate, the transition behind each leaf, and the levels.
+4. [dimensioning.md](dimensioning.md) - the trust model and the
+   worst-against-average rule; the reasoning behind every clock, span, and
+   constant.
+5. [build-system.md](build-system.md) - how the pieces are built and wired,
+   what a consumer writes to depend on a release, and the version pins.
 
-Related, elsewhere in the repo:
+The contracts in depth:
 
-- `prt/contracts/AGENTS.md` - deep context on the dispute contracts (the
-  security-critical core).
-- The [original PRT paper](papers/prt.pdf) and [Dave paper](papers/dave.pdf).
-  Beware: neither matches the implemented variant exactly; see
+- [prt-delay-bound.md](prt-delay-bound.md) - the derivations behind
+  dispute-game.md's delay claims: traces, the finite-state model, the
+  two-level bound and the attack that meets it.
+- [prt-refund-accounting.md](prt-refund-accounting.md) - the work reserve,
+  population, terminal payment, and conservation argument.
+- [prt-contract-testing.md](prt-contract-testing.md) - which suite owns
+  what, configuration independence, oracle design, and coverage discipline.
+- [runbooks/prt-refund-gas-calibration.md](runbooks/prt-refund-gas-calibration.md)
+  - the procedure for measuring action allocations and tracing their effect
+  into bonds and addresses.
+- [runbooks/release.md](runbooks/release.md) - the order of a release and
+  of the live deployment after it: the signed tag, a draft release, CI's
+  archives, publication, the broadcast, the check of the chain.
+- [measurements/constants.md](measurements/constants.md) - a dated run of
+  the node's measurement tool, which the deployed table is consistent with.
+  It is not where the table came from.
+- The [PRT paper](papers/prt.pdf) and the [Dave paper](papers/dave.pdf).
+  Neither matches the implemented variant exactly; see
   [dispute-game.md](dispute-game.md#relationship-to-the-papers).
 
-PRT contract engineering:
-
-- [prt-delay-bound.md](prt-delay-bound.md) - the derivation record behind
-  dispute-game.md's delay-bound invariants: potential-function bound,
-  adversarial traces, finite-state model, the two-level bound and its
-  attack.
-- [prt-refund-accounting.md](prt-refund-accounting.md) - the work-reserve,
-  population, terminal-payment, and conservation argument.
-- [prt-contract-testing.md](prt-contract-testing.md) - Foundry test ownership,
-  geometry independence, oracle design, and coverage discipline.
-- [runbooks/prt-refund-gas-calibration.md](runbooks/prt-refund-gas-calibration.md)
-  - the maintained procedure for measuring action allocations and tracing their
-  effects into bonds and deployment artifacts.
-
-Node operation:
-
-- [detection.md](detection.md) - what a detector outside the node must see
-  when the tournament's assumptions fail: what the chain alone can say, the
-  conditions and their deadlines, who knows the true state, and the sentry
-  rule.
-- [runbooks/submit-relay.md](runbooks/submit-relay.md) - what a submit relay
-  must do, the procedure that qualifies one, and its dated results.
-
-Historical internal reviews live under [reviews/](reviews/README.md). They preserve
-findings and evidence, but they are not current specifications or third-party
-assurance reports. The completed 2026-07 PRT campaign is archived at
-[reviews/2026-07-21-prt-dispute-game/](reviews/2026-07-21-prt-dispute-game/),
-and the 2026-10 Cyber Verification campaign at
-[reviews/2026-10-13-prt-cyber-verification/](reviews/2026-10-13-prt-cyber-verification/).
+Internal reviews live under [reviews/](reviews/README.md). They are frozen
+records of their date: they preserve findings and evidence, name paths as
+they were then, and are neither current specifications nor third-party
+assurance.
 
 To-do: [todo.md](todo.md) is the one live list of agreed work; each item
-names the living doc that owns its reasoning, and a done item is deleted. A
-campaign too large for a few lines may open a plan under [plans/](plans/),
-linked from todo.md; when it ends, its lasting invariants move into the living
-docs and the plan is deleted. Git and pull-request history preserve the
-exploration. Active plans:
-[audit-readiness.md](plans/audit-readiness.md) and
-[provider-requirements.md](plans/provider-requirements.md).
-
-Measurements: generated baselines live in [measurements/](measurements/) -
-`measurements.md` (`just measure`), `constants.md`
-(`just measure-level-constants`), and `node-vs-emulator.md`
-(`just measure-node-vs-emulator`, the check that the node adds no overhead
-over the emulator).
-Regenerate on the machine that matters and commit the diff; each file
-carries its own caveats and density labels.
+names the living document that owns its reasoning, and a done item is
+deleted. A campaign too large for a few lines may open a plan under
+[plans/](plans/), linked from todo.md; when it ends, its lasting invariants
+move into the living documents and the plan is deleted. The one active plan
+is [audit-readiness.md](plans/audit-readiness.md).
 
 Maintenance: when a change makes one of these files wrong, fixing the file
 is part of the change. If a document keeps drifting, that is a sign its

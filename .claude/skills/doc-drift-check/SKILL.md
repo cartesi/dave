@@ -12,8 +12,8 @@ pointers rot - so check the pointers.
 Procedure, per document:
 
 1. Extract every pointer-type claim: file paths, module names, function
-   and type names, table/schema lists, command names, counts ("21
-   scenarios"), cross-references to other docs, and commit hashes.
+   and type names, table/schema lists, command names, counts ("sixteen
+   contracts"), cross-references to other docs, and commit hashes.
 2. Verify each against the tree (Glob/Grep, `just --list`). For claims
    about behavior shape (control flow, gating, ordering), read the
    named code - do not trust the doc's paraphrase.
@@ -32,7 +32,7 @@ Procedure, per document:
    code bug. Verify deeply, then either fix the doc with evidence or
    raise the discrepancy.
 
-Sweep order when doing general maintenance: the AGENTS.md files, then
+Sweep order when doing general maintenance: `AGENTS.md`, then
 docs/README.md's reading list, then the doc nearest the most recent
 refactor (git log tells you where the churn was).
 

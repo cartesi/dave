@@ -3,13 +3,31 @@
 .vscode
 **/.DS_Store
 **/.idea/
-target/
 node_modules
-**/snapshots/
-**/compute_data/
-**/rollups_data/
-**/_machine_scratch*/
 soljson-latest.js
+
+# Compiler files
+/cache/
+/out/
+
+# soldeer
+/dependencies
+
+# Ignores development broadcast logs
+!/broadcast
+/broadcast/*/31337/
+/broadcast/**/dry-run/
+
+# Coverage
+report
+lcov.info
+lcov.info.pruned
+
+# Gas snapshot
+.gas-snapshot
+
+# Forge deployment script
+/deployments
 
 # Claude Code local state (session worktrees live under .claude/worktrees in the main checkout)
 .claude/settings.local.json

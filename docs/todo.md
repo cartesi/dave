@@ -9,187 +9,144 @@ carry no backlog (reviews/README.md).
 
 - Confirm `[38, 0]` / `[54, 38]` at `T = 120` on validator-grade hardware
   (measured on one M5 Max laptop, v0.21.0; re-measure on v0.23, whose uarch
-  changed); the per-input compute contract
-  and the worst-case leaf proof plus fallback latency (CF-01, one shared
-  `G` for both landings) follow from it, and re-measure the heaviest
-  instruction's usteps and rerun `just measure-node-vs-emulator` (last run
-  on v0.22) while there. Time one root response and one leaf
-  build while a runner batch of stress inputs runs (the two share cores with
-  no priority), and count one re-preparation of a leaf proof still pending
-  at the next tick in the fallback latency. Measure on Linux XFS on a cloud
-  volume, since every figure so far is APFS and a Linux clone writes back
-  the source's dirty pages first: the runner's whole time per input (15 to
-  18 ms accepted and 22.6 ms rejected on macOS with v0.23, echo, against the
-  36 ms threshold; time it on local NVMe and on the cloud volume at baseline
-  provisioning), the clone's latency and bytes written per input with a
-  dirty source, the runner's sustained inputs per second for accepted,
-  rejected and alternating inputs (a fixture that rejects by payload), and
-  the disk per snapshot at the default gap. The default gap and the
-  aggregate-throughput price follow from them. A lead to verify there, the
-  emulator team's figures on their host and echo image, not ours: on XFS
-  with v0.23 a load takes 2.2 ms, the first root hash 3.0 ms, the root hash
-  after the input 10.0 ms, and the input itself about 40 ms on a fresh
-  reflinked clone against about 10 ms once the clone is in memory (a
-  reflink shares disk blocks with its source, not cached pages). If ours
-  agree, a Linux input is over the 36 ms threshold.
+  changed), and re-measure the heaviest instruction's usteps while there;
+  the per-input compute contract and the worst-case leaf proof plus fallback
+  latency (CF-01, one shared `G` for both landings) follow from it. The
+  Cartesi Machine's maintainers calculated the table; the node's measurement
+  tool, whose run is the record, and `script/measure_constants/` are two
+  checks of it.
   (measurements/constants.md, dimensioning.md)
-- On the release candidate's staging, the first on two levels, stop and
-  restart the node mid leaf build: three-level releases never took the
-  span-by-span, resumable tall build, which only the spec and engine-machine
-  tests exercise. Record how long the restart takes from the process start
-  to the first action sent (startup, the refold of the tournament's logs,
-  re-preparation): the case for stopping as a crash rests on it staying
-  well under `G`, and it is unmeasured. Take a dispute there through the height-38 leaf seal (an
-  even height, so commitment two seals), the step proof and settlement, since
-  nothing has run the canonical table node-against-chain. Run it on Linux XFS
-  with `reflink=1`, operated from the README by someone who did not write the
-  node, and run the harness once on the canonical devnet bundle first (its
-  tail adversary's stride must come from the pinned table). Fill a small XFS
-  volume once, during a runner batch and during a crossing, and check that
-  the node stops cleanly and settles the same root after space returns.
-  (computation-hash.md, dispute-game.md)
-- Re-derive the reference price on the Linux figures. On v0.23 the runner's
-  whole time per input is under the 36 ms threshold on macOS, so inputs
-  alone no longer outrun the root join there (the lead above says Linux
-  may differ), and the price follows from the next wall: the drain (up to
-  2^24 inputs' time, up to 4.4 days of a week at those figures) combined
-  with other delays, or the snapshot disk.
-  (dimensioning.md, One reference price)
-- Have someone who did not write them review the commitment and proof paths
-  (engine/ruler.rs, engine/machine_stf.rs, engine/dispute.rs,
-  storage/rollups_machine.rs, storage/advance.rs), with computation-hash.md
-  as the guide, preferably from the machine team: the budget-seam leaf bug
-  of September 2026 was shared by the Lua oracle, so the oracles share blind
-  spots. (computation-hash.md)
-
-## Before mainnet funds
-
-- A lead, not assessed: the rollups contracts an application is deployed
-  with (`Application`, `ApplicationFactory`, `InputBox`) are built by their
-  own release at solc 0.8.30, through the IR with the optimizer on. The
-  compiler's bug list has ten entries for 0.8.30, the Yul optimizer one
-  fixed in 0.8.38 among them. The release's own suite runs at that
-  configuration, so the deployed bytecode is what its authors test. Dave's
-  Foundry suites compile the same sources at 0.8.38 and do not run it; e2e
-  does. Whether any of the ten touches those contracts is open.
-  (plans/audit-readiness.md)
-- Rehearse the backstop for an undetected node bug: on a throwaway Sepolia
-  application, hold the node out past join closure, let a fabricated claim
-  win, and have the guardian foreclose inside the claim staging period. Then
-  tell integrators that the staging period must exceed the guardian's
-  reaction time, to run two or more nodes on independent providers, to keep
-  the sentry set from being all one implementation, and to route the nodes'
-  ERROR and restart alerts to the guardian. (epoch-lifecycle.md,
-  detection.md)
-- Build the detector: the chain-only checks, one tick per scheduled run,
-  sharing no code, host or provider with the node. It computes no state. A
-  defect every node shares is seen by a second implementation run as a
-  validator or a sentry; an independent replay is a lead for where none
-  runs. (detection.md)
+- Re-derive the reference price on the sling node's Linux figures, which are
+  not measured yet. On v0.23 its whole time per input is under the 36 ms
+  threshold on macOS, so inputs alone no longer outrun the root join there,
+  and the price follows from the next wall: the drain (up to 2^24 inputs'
+  time, up to 4.4 days of a week at those figures) combined with other
+  delays, or the snapshot disk. What it can move here is `C`, and with it
+  the root allowance. The handover is weighed against this price too
+  (dispute-game.md, "Why the handover stays"): a price that rises to the
+  handover's leaves the handover the cheapest loss. A lead: at 10 gwei the
+  top of the stated range, 1,300 ETH, already passes the handover's floor
+  of 1,100 ETH, though not the 3,400 ETH of three bonds an occurrence. A
+  lead against it: the floor prices every occurrence at one leaf bond,
+  which is the first occurrence of a leaf tournament, and a fresh leaf
+  tournament also costs the root bond of the match above it, which would
+  put the floor near 1,900 ETH.
+  (dimensioning.md, "One delay ledger, one reference price")
 
 ## Upstream (Cartesi Machine, arm's length: nothing waits on it)
 
+- Ask whether the CLI should log an input's delivery at the input's first
+  position on a machine that has already ended (halt, exception, unexpected
+  yield, mcycle overflow), as the adapter requires (observed on v0.23.0: it
+  logs the step alone; the states agree, the proof bytes do not, and the
+  adapter refuses the CLI's). The suites construct those five proofs for
+  now. (prt-contract-testing.md, "State-transition boundary")
 - Ask for a CLI that delivers to a halted template with an input yield
-  pending, as the step does (a lead, unverified on v0.23).
-  (computation-hash.md)
-- Track upstream PR #390 (new pristine uarch hash and proof format) as its own
-  coordinated generation. (build-system.md)
-
-## Node
-
-- Before a heavy application runs at a low snapshot gap in production:
-  publish a boundary once a batch's executed work reaches the contract's
-  replay budget as well as at the gap's count, whichever comes first, so a
-  heavy application keeps the default gap and a cheap-input flood keeps one
-  snapshot per gap inputs. Append-only and deterministic (the work is the
-  machine's mcycle). A count cap that thins old boundaries (about 2^14 per
-  epoch) also bounds disk, but adds a deletion path in a live epoch.
-  (dimensioning.md, per-input contract)
-- Measure and write down the node's supported workload envelope (inputs,
-  live tournaments, provider capacity, action latency), in the steady state
-  and under the dimensioned attack, the post-closure staggered-release
-  regime included:
-  [plans/provider-requirements.md](plans/provider-requirements.md).
-  (dimensioning.md, prt-delay-bound.md)
-- Take the contracts' composition contract for the honest node
-  (reviews/2026-10-13-prt-cyber-verification/HONEST-NODE-CONTRACT.md) as
-  the node campaign's brief: planning the timeout claim when the opponent's
-  leaf clock cannot outlive the proof, and the two planner leads recorded
-  there. (node-architecture.md)
-- Find a relay with a short hold or same-nonce admission, so that the L1
-  cost protection the node recommends draws nothing on C: qualify Flashbots
-  Protect (default and `/fast`, with `blockRange`) and MEV Blocker
-  `/noreverts` on mainnet with a small dedicated funded key, record the
-  results and update the node README's candidate list: no relay is measured
-  yet. (runbooks/submit-relay.md)
-- Have the node say when it is falling behind. The runner logs its rate and
-  its backlog with no verdict. With a sealed epoch whose root the node has
-  not joined, compare the time the backlog takes at that rate with the time
-  left before the root's closure, and log an error once the first exceeds
-  the second. (detection.md, node-architecture.md)
+  pending, as the step does (observed on v0.23.0: the CLI does not deliver,
+  and the state after differs), so that the CLI can be the oracle for that
+  proof, which the suites construct for now. Until then a commitment
+  follows the step at that leaf, not the CLI (computation-hash.md,
+  "Authority and oracles").
+  (prt-contract-testing.md, "State-transition boundary")
+- Track the emulator's pull request 390 (cartesi/machine-emulator: a new
+  pristine uarch hash and proof format) as its own coordinated generation.
+  (build-system.md, "Emulator and step versions")
 
 ## Contracts and assurance
 
-- Coordinate reference-node validity: accepted-yield lengths, unknown automatic
-  notifications, declared outputs roots and pending accepted yields at the
-  cycle boundary. (epoch-lifecycle.md)
-- Coordinate reference-node capped epoch rollover: select inputs by sealed
-  index bounds, including inputs carried from earlier blocks.
-  (epoch-lifecycle.md)
 - Review the honest-survival argument (dimensioning.md, "Honest survival
   under the budgets") by someone other than its author, and decide whether
   the searches gate the external audit or are handed over as evidence. The
   second contracts audit re-derived the balance blind and extended the
   search to four levels; that is a second automated reading, not this
-  review. (dispute-game.md)
+  review.
 - Re-check the pinned solc (0.8.38) against its bug list at the audit
   freeze; none was listed for it on 2026-11-10. (plans/audit-readiness.md)
 - Prepare the external contracts audit: scope, trust boundaries, non-claims,
-  the pre-audit items below, freeze and audit identity:
-  [plans/audit-readiness.md](plans/audit-readiness.md).
-  (prt/contracts/AGENTS.md)
-- Say that on-chain geometry validation is test-only.
-  (prt-contract-testing.md)
-- Write a deployment runbook: chains, parameters, broadcast, address
-  verification against the release asset, post-deploy checks.
-  (build-system.md, deployment generations)
+  the plan's pre-audit items, freeze and audit identity.
+  ([plans/audit-readiness.md](plans/audit-readiness.md))
+- Finish the deployment runbook. `runbooks/release.md` has the order of a
+  release and of its broadcast, and its one check of the chain is that each
+  address has code. Still owed: the chains and their parameters, and
+  post-deploy checks that compare what is deployed with the release. A
+  consumer is expected to bind to the code at the addresses its own build
+  computes and not to deploy PRT, so the comparison `script/deploy.sh` makes
+  before a broadcast and those checks are the only link from the bytes on a
+  chain to a release. (build-system.md, "Deployment generations";
+  plans/audit-readiness.md, pre-audit item 2)
 - If a table with three or more levels leaves test-only use, retain an
-  inner-elimination witness in a middle tournament: the non-root standing
-  branch there is estimated at about 153,000 units, reviewing above
-  `ELIMINATE_INNER_TOURNAMENT`.
-  (reviews/2026-10-11-prt-events-gas-calibration)
+  inner-elimination witness in a middle tournament.
+  (runbooks/prt-refund-gas-calibration.md, section 3)
+- Hold which leaf of a commitment is which machine state to the emulator.
+  The counter a leaf maps to is checked against the coordinate model of
+  `test/properties/AdapterComposition.t.sol`, and the commitments of the
+  suites on emulator proofs are built by the tests: the leaves a dispute
+  opens hold the emulator's states and the rest is filler. The emulator's
+  CLI computes a computation hash itself (`--mcycle-computation-hash`,
+  `--uarch-cycle-computation-hash`): build a leaf tournament's commitment
+  from it, seal it against one that differs at a single leaf, and win with
+  the CLI's proof for that position. What is missing is independence, not
+  sensitivity: a counter moved by one already fails the model. To find out
+  first: whether the CLI gives the leaves and siblings a seal needs, or the
+  root alone. (prt-contract-testing.md, "State-transition boundary")
+- Name the error in the mutation, truncation and replay tests on emulator
+  proofs, which expect any revert. The adapter's own errors can be named
+  through `ICartesiStateTransition`; for the others it takes a decision
+  first, since most are revert strings of the pinned step library.
+  (same section)
+- Assert `WrongNodesForStep` in a current suite, on an injected geometry:
+  one test. Only the historical three-level characterization holds it
+  today, with the state transition mocked. (same section)
+- State in one place what the creator of a root tournament must guarantee.
+  Today it is spread over dispute-game.md and the interfaces: a provider
+  that is binding, answers zero past the end and admits no input over the
+  envelope's size; a result taken only from a root winner; no bond recovery
+  on the consuming path. Two requirements are written nowhere here, a lead
+  to confirm while writing: that the initial hash is the agreed machine
+  state before the epoch, and that the provider's answers do not change
+  during a tournament's life. The consumer's documents left with the
+  consumer, and they state its side, not this requirement.
+  (dispute-game.md, "Security statement and assumptions")
 
-## Tests
+## Build tooling
 
-- Reach the input cap in a node-against-chain or e2e run. The cap is a
-  compile-time constant on every side, so it takes a devnet and builds at a
-  small one. Sealing at the cap, the last input slot's opening and the last
-  stride are pinned below e2e.
-  (test-harness.md)
-- Move `FOUNDRY_VERSION` to an anvil that does not answer a call pinned to
-  the current head from the next block's state, after running the
-  pinned-call experiment against it. Until then an e2e player assertion that
-  the fold and a view disagree is cleared by a rerun.
-  (test-harness.md)
-- Identify the reference CLI by package digest instead of its version
-  string, which cannot tell the release from its pre-releases or from an
-  unreleased upstream build.
-  (test-harness.md)
-- Optional: a steered divergence point for the harness's tail adversary, to
-  dispute active spans in-process. (test-harness.md)
-- Two honest nodes on different keys defending one epoch against one
-  adversary, in the harness: no test has run two sling nodes at once.
-  (test-harness.md)
-
-## Tooling
-
-- The toolchain is off the bare PATH (forge, the CLI and the pinned emulator
-  come from the nix devshell): recipes that enter it, or a doctor check that
-  names the fix. (build-system.md)
-- `just measure-prt-gas` fails its dependency digest with no hint when stale
-  dependency directories sit beside the pinned ones (copied rollups-contracts
-  alpha.6 and alpha.9): name the extra and missing directories, and let doctor
-  check them. (runbooks/prt-refund-gas-calibration.md)
+- Weigh the dependency digest in `script/measure-prt-gas.sh`, and
+  `script/soldeer-prune.sh`, which exists to keep that digest stable,
+  against what `soldeer.lock` already holds. `forge soldeer install`
+  restores an edited dependency to the locked bytes (observed 2026-12 at
+  Foundry 1.5.1 and 1.10.1, on a registry dependency and on the git one),
+  and the measurement already refuses a dirty tree and records the lock's
+  hash, so a measurement that installs first may need neither. What the
+  digest catches today is a dependency edited by hand after the last
+  install, and it is one more value to recompute when a dependency moves.
+  (runbooks/prt-refund-gas-calibration.md, section 1)
+- Give each of the ten lint warnings a whole-project build prints at
+  Foundry 1.10.1 its reason on the line (`forge-lint: disable-next-line`),
+  with the next change that moves PRT's addresses anyway: a comment under
+  `src/` moves them. A reason on the line keeps the lint watching new
+  code, where excluding the lint in `foundry.toml` would not. All ten are
+  in `src/`, read in 2026-12, none a defect: five reentrancy warnings in
+  `Tournament.sol` (the burn of `tryRecoveringBond`, the three events
+  emitted after a payment or after a child's creation, and the lock's own
+  release after `instantiateInner`), the casts of `Time.currentTime` and
+  `Commitment.getRoot`, and the three locals `_emitStandingChanged` leaves
+  at zero. The five rest on every state-changing function taking the
+  clone's lock (dispute-game.md, "Permissionless cleanup and access";
+  `_gatedCalls` in `test/accounting/RefundCallbacks.t.sol` lists those
+  functions by hand), and the zeros are the event's documented values
+  (`ITournament.sol`, `StandingChanged`). Why neither cast can truncate is
+  written nowhere yet: write it there.
+- Clear the eleven compiler warnings a build prints, all in test files:
+  `at` as an identifier in three places, a keyword in a later compiler
+  (`HonestSurvivalInvariant.t.sol`, `StaggeredReleaseWork.t.sol`); seven
+  helpers whose mutability can be restricted; and the `selfdestruct` that
+  `TerminalRecovery.t.sol` forces a payment with, which stays. Eight of
+  them show only since forge-std moved to 1.17.0: the old one's own
+  warnings reached the compiler's limit of 256, past which it prints none.
+- Test isolation is off in `foundry.toml`, against Foundry's default.
+  Turning it on means the leaf witnesses stop adding the intrinsic cost to
+  their transaction estimate, and the complete-call line of the gas report
+  changes meaning. (runbooks/prt-refund-gas-calibration.md, section 1)
 
 ## Decisions
 
@@ -197,10 +154,11 @@ carry no backlog (reviews/README.md).
   descriptors, bonds and `StandingChanged` that consumers asked for, in
   cartesi/dave#287's generation (cartesi/dave#297). A later field is a wire
   break: it lands before the audit freeze or waits for the next generation.
-  (dispute-game.md)
-- The safety-gate branch stays tabled: the delay lives in DaveConsensus
-  staging and sentries, and the branch is kept for its `ITask` genericity.
-- Open: the external audit's scope, firm and date, and whether R19 gates it
-  (plans/audit-readiness.md).
-- Open: a `--version` flag; the startup line, which names the release tag,
-  stands in for it. (node README, operator notes)
+  (build-system.md, "Deployment generations")
+- The safety-gate branch (`feature/safety-gate`) stays tabled. PRT puts no
+  delay between a root's result and its use; a consumer that wants one
+  provides it, and the consensus contracts state theirs (rollups-contracts,
+  `docs/dave-consensus.md`, "What settlement rests on"). The branch is kept
+  for its `ITask` genericity.
+- Open: the external audit's scope, firm and date, and whether the
+  honest-survival review gates it (plans/audit-readiness.md).

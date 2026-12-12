@@ -1,5 +1,5 @@
 name: cartesi-machine
-description: Install Cartesi Machine
+description: Install the Cartesi Machine release the test suites run
 inputs:
   version:
     description: 'Version of Cartesi Machine to install'
@@ -17,36 +17,19 @@ inputs:
     description: 'SHA-256 of the Cartesi Machine Debian package; override with version, suffix, or arch'
     required: false
     default: '6d63f3094228694e2cf01d60e0a96e2f9d1fb8b4f152548f89a8a5646d4b75ca'
-  xgenext2fs-version:
-    description: 'Version of xgenext2fs to install'
-    required: false
-    default: '1.5.6'
-  xgenext2fs-sha256:
-    description: 'SHA-256 of the xgenext2fs Debian package; override with version or arch'
-    required: false
-    default: '996e4e68a638b5dc5967d3410f92ecb8d2f41e32218bbe0f8b4c4474d7eebc59'
 runs:
   using: composite
   steps:
+    # lua5.4 runs the emulator's CLI and the proof wrappers; lua-check lints
+    # the wrappers. lua-check brings Lua 5.1, which the distribution prefers
+    # for the `lua` command, and the emulator's module loads only in 5.4.
     - name: Install dependencies
       shell: bash
-      env:
-        XGENEXT2_VERSION: ${{ inputs.xgenext2fs-version }}
-        ARCH: ${{ inputs.arch }}
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
-            build-essential curl git \
-            libslirp-dev \
-            libclang-dev \
-            liblua5.4-dev lua5.4 \
-            xxd jq sqlite3 libc6 clang libarchive13
-
-          curl -fsSL -o xgenext2fs.deb https://github.com/cartesi/genext2fs/releases/download/v${XGENEXT2_VERSION}/xgenext2fs_${ARCH}.deb
-          echo "${{ inputs.xgenext2fs-sha256 }}  xgenext2fs.deb" | sha256sum --check
-          sudo apt-get install -y ./xgenext2fs.deb
-          rm ./xgenext2fs.deb
-          xgenext2fs --version
+            curl jq lua5.4 lua-check
+        sudo update-alternatives --set lua-interpreter /usr/bin/lua5.4
 
     - name: Download Cartesi Machine
       shell: bash
@@ -60,7 +43,4 @@ runs:
         sudo apt-get install -y /tmp/cartesi-machine.deb
         rm -v /tmp/cartesi-machine.deb
         cartesi-machine --version
-        test -f /usr/lib/libcartesi.a
-        test -f /usr/include/cartesi-machine/cm.h
-        echo "LIBCARTESI_PATH=/usr/lib" >> "$GITHUB_ENV"
-        echo "INCLUDECARTESI_PATH=/usr/include/cartesi-machine" >> "$GITHUB_ENV"
+        lua -e 'require "cartesi"'
