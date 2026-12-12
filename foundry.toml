@@ -31,7 +31,10 @@ runs = 256
 remappings_location = "config"
 
 [lint]
-exclude_lints = ["incorrect-shift"]
+# require-revert-in-loop: no loop under src/ reaches a require. The lint
+# follows the tests' loops into the library functions they call, and names
+# those functions' lines.
+exclude_lints = ["incorrect-shift", "require-revert-in-loop"]
 
 [fmt]
 line_length = 80
