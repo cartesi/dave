@@ -73,3 +73,7 @@ with, and some of those name nothing on main.
   against a newly disclosed optimizer bug, and a first read and a stateful
   model of the rollups consensus contracts, whose settlement phase the
   record left open and which have since left this repository.
+- [`2026-12-12-prt-foundry-1.10.1-gas-record/`](2026-12-12-prt-foundry-1.10.1-gas-record/)
+  - the accepted gas record at Foundry 1.10.1 and forge-std 1.17.0: the new
+    release hashes, every retained witness, no allocation changed, and the
+    admission figures restated on the reference provider.

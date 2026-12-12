@@ -926,16 +926,14 @@ known limitations;
 [`prt-refund-accounting.md`](prt-refund-accounting.md) derives the living
 reserve and conservation boundary.
 
-The 2026-10-11 events calibration measured a 5,076,415-unit
-whole-transaction diagnostic for its maximum-input witness, which ran
-through the consensus contracts' provider (replaced here since by the
-reference provider): 30.26% of Ethereum's 16,777,216-unit per-transaction
-cap and 8.46% of the 60,000,000 block gas limit observed that day. This
-established material admission headroom for that witness, not a permanent
-limit over future forks,
-proof encodings, or state-transition behavior. The
-[`events gas calibration`](reviews/2026-10-11-prt-events-gas-calibration/)
-records the comparison, and the runbook requires it to be repeated.
+The 2026-12-12 gas record measured a 5,079,973-unit whole-transaction
+estimate for its maximum-input witness, on the reference provider: 30.28%
+of Ethereum's 16,777,216-unit per-transaction cap and 8.47% of the
+59,999,943 block gas limit observed that day. This established material
+admission headroom for that witness, not a permanent limit over future
+forks, proof encodings, or state-transition behavior. The
+[`record`](reviews/2026-12-12-prt-foundry-1.10.1-gas-record/) has the
+comparison, and the runbook requires it to be repeated.
 
 The refund callback occurs after `gasAfter` is sampled, so accepting, rejecting,
 or reentrant recipient behavior cannot change the requested value.

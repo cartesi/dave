@@ -257,12 +257,11 @@ Ethereum's values are permanent or that an L2 inherits them. A transaction can
 be insufficiently refundable yet executable, or fully subsidized yet too large
 for network admission; neither conclusion follows from the other.
 
-As of the 2026-10-11 calibration, Ethereum Mainnet's
+As of the 2026-12-12 record, Ethereum Mainnet's
 [EIP-7825](https://eips.ethereum.org/EIPS/eip-7825) transaction cap was
-16,777,216 units and its observed block gas limit 60,000,000. That
-calibration's maximum-input witness, which ran through the consensus
-contracts' provider (replaced here since by `ReferenceProvider`), gave a
-5,076,415-unit diagnostic: 30.26% of the cap and 8.46% of the block. Treat
+16,777,216 units and its observed block gas limit 59,999,943. That
+record's maximum-input witness, on `ReferenceProvider`, gave a
+5,079,973-unit estimate: 30.28% of the cap and 8.47% of the block. Treat
 that as dated evidence, not a permanent constant, and restate it from the
 current witnesses' estimate in the next record.
 
@@ -344,8 +343,9 @@ and its own release.
 
 ## 8. Record a constant change
 
-Record only when a `Gas.sol` constant changes. A run whose witnesses pass
-needs no record. Record:
+Record when a `Gas.sol` constant changes, and when the pinned Forge release
+does (section 1). Any other run whose witnesses pass needs no record.
+Record:
 
 - candidate revision and clean state;
 - toolchain, compiler settings, lockfile, dependencies, OS, and
