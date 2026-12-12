@@ -101,7 +101,7 @@ check-fmt:
 check-solidity-license:
     ./script/check-solidity-license.sh
 
-# check that no Solidity code under test/ reads block.number
+# check that no Solidity code under test/ reads block.number or block.timestamp
 check-test-block-number:
     ./script/check-test-block-number.sh
 

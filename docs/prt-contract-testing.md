@@ -384,6 +384,12 @@ some of these reads and not others, so `just check` refuses every read of
 `block.number` in code under `test/` (`just check-test-block-number`). A
 `//` comment may still name it; a block comment may not.
 
+The timestamp is the same. In a probe, `block.timestamp` was reused across
+`vm.warp` both ways, as the number is across `vm.roll`. The contracts read
+no timestamp, so one test reads it, to show that wall time moves nothing.
+It asks `vm.getBlockTimestamp()`, and the same check refuses
+`block.timestamp`.
+
 ## Coverage discipline
 
 There is no coverage recipe. `forge coverage` needs `--ir-minimum` here, and

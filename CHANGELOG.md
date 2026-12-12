@@ -135,9 +135,11 @@ here.
   `require-revert-in-loop` is excluded in `foundry.toml`: no loop under
   `src/` reaches a `require`, and the lint named the library functions the
   tests call in loops. Test code asks `vm.getBlockNumber()` for the block
-  number, and `just check` refuses a read of `block.number` under `test/`,
-  because optimized test code may read it on the other side of a `vm.roll`
-  (`docs/prt-contract-testing.md`, "Block numbers in test code").
+  number and `vm.getBlockTimestamp()` for the timestamp, and `just check`
+  refuses a read of `block.number` or `block.timestamp` under `test/`,
+  because optimized test code may read either on the other side of a
+  `vm.roll` or a `vm.warp` (`docs/prt-contract-testing.md`, "Block numbers
+  in test code").
 - `BaseDeploymentScript` only writes address files now. Its
   `_importDeployments` and `_loadDeployment` left with their one caller, the
   consensus contracts' deployment script; a script that needs these addresses

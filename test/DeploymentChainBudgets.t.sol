@@ -127,7 +127,7 @@ contract DeploymentChainBudgetsTest is Test {
 
         vm.roll(1_000);
         vm.warp(1_700_000_000);
-        uint256 t0 = block.timestamp;
+        uint256 t0 = vm.getBlockTimestamp();
         ITournament root = factory.instantiate(
             Machine.Hash.wrap(bytes32(uint256(0xa))), IDataProvider(address(0))
         );
