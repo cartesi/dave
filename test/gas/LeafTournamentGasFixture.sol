@@ -3,7 +3,7 @@
 
 pragma solidity ^0.8.22;
 
-import {Vm} from "forge-std-1.9.6/src/Vm.sol";
+import {Vm} from "forge-std-1.17.0/src/Vm.sol";
 
 import {ITournament} from "src/ITournament.sol";
 import {ITournamentParametersProvider} from "src/arbitration-config/ITournamentParametersProvider.sol";

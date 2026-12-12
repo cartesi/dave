@@ -3,7 +3,7 @@
 
 pragma solidity ^0.8.17;
 
-import {Test} from "forge-std-1.9.6/src/Test.sol";
+import {Test} from "forge-std-1.17.0/src/Test.sol";
 
 import {ClockBudgets} from "src/arbitration-config/ClockBudgets.sol";
 import {Time} from "src/tournament/libs/Time.sol";

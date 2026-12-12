@@ -4,7 +4,7 @@
 pragma solidity ^0.8.17;
 
 import {Clones} from "@openzeppelin-contracts-5.5.0/proxy/Clones.sol";
-import {Test} from "forge-std-1.9.6/src/Test.sol";
+import {Test} from "forge-std-1.17.0/src/Test.sol";
 
 import {IDataProvider} from "src/IDataProvider.sol";
 import {IStateTransition} from "src/IStateTransition.sol";

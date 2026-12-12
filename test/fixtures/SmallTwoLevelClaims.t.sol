@@ -3,7 +3,7 @@
 
 pragma solidity ^0.8.17;
 
-import {Test} from "forge-std-1.9.6/src/Test.sol";
+import {Test} from "forge-std-1.17.0/src/Test.sol";
 
 import {Machine} from "src/types/Machine.sol";
 import {Tree} from "src/types/Tree.sol";

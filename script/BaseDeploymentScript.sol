@@ -5,7 +5,7 @@ pragma solidity ^0.8.8;
 
 import {Create2} from "@openzeppelin-contracts-5.5.0/utils/Create2.sol";
 
-import {Script} from "forge-std-1.9.6/src/Script.sol";
+import {Script} from "forge-std-1.17.0/src/Script.sol";
 
 /// @notice A base contract for deployment scripts.
 /// @dev Deployments are serialized to files named after the contract and

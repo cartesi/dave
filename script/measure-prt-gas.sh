@@ -6,7 +6,7 @@
 set -euo pipefail
 
 readonly EXPECTED_FOUNDRY_VERSION="1.10.1"
-readonly EXPECTED_DEPENDENCIES_SHA256="ab0f397bee108515c2fa99a7fa7daa5a8d1829808f029b97c6efbfb6efe7010d"
+readonly EXPECTED_DEPENDENCIES_SHA256="185029ef4c572d90d9ba1e3074b7f4b799c7fe6f828bfc501af0d32987878246"
 readonly EXPECTED_MACHINE_HASH="0196c1b3866fa686317c0ab7aa6097b09cfdc1d04aa3892122125f7f73b48970"
 readonly EXPECTED_FOUNDRY_CONFIG='{"solc":"0.8.38","via_ir":true,"optimizer":true,"optimizer_runs":200,"evm_version":"prague","isolate":false}'
 

@@ -3,8 +3,8 @@
 
 pragma solidity ^0.8.17;
 
-import {stdError} from "forge-std-1.9.6/src/StdError.sol";
-import {Test} from "forge-std-1.9.6/src/Test.sol";
+import {stdError} from "forge-std-1.17.0/src/StdError.sol";
+import {Test} from "forge-std-1.17.0/src/Test.sol";
 
 import {ITournament} from "src/ITournament.sol";
 import {Commitment} from "src/tournament/libs/Commitment.sol";

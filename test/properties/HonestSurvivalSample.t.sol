@@ -3,8 +3,8 @@
 
 pragma solidity ^0.8.17;
 
-import {Test} from "forge-std-1.9.6/src/Test.sol";
-import {console2} from "forge-std-1.9.6/src/console2.sol";
+import {Test} from "forge-std-1.17.0/src/Test.sol";
+import {console2} from "forge-std-1.17.0/src/console2.sol";
 
 import {HonestSurvivalHandler} from "./HonestSurvivalInvariant.t.sol";
 

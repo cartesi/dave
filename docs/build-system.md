@@ -80,7 +80,7 @@ import prefixes, since Foundry does not read a dependency's remappings
 then: `prt-contracts/` to the installed copy's `src/`, and the `step/` and
 OpenZeppelin prefixes of this project's `foundry.toml` to the directories
 under the installed copy's `dependencies/`. One that imports
-`test/fixtures/` also needs the `forge-std-1.9.6/` prefix
+`test/fixtures/` also needs the `forge-std-1.17.0/` prefix
 `TournamentInspector.sol` imports, to a forge-std of that version.
 
 To compile PRT's contracts under the profile they were released with, a
@@ -160,9 +160,13 @@ Every address is CREATE2 over initcode that
 includes the compiler's metadata hash, so any byte change in a deployed
 contract's sources, a comment included, moves its address and every address
 built from it; the release's deployment-address assets are regenerated with
-it. A redeployment that breaks no wire format, such as a provider
-registered at a new block time, is not a new generation, and moves the
-factory's address all the same.
+it. The metadata also lists every remapping of the project, whether the
+contract uses it or not, and Soldeer's remappings carry the version, so a
+new version of any dependency moves every address: forge-std, which only
+the tests and the scripts import, did when it moved to 1.17.0. A
+redeployment that breaks no wire format, such as a provider registered at
+a new block time, is not a new generation, and moves the factory's address
+all the same.
 
 Deploying PRT on a live network is this repository's act: from a checkout
 of the release, through the per-chain wrappers of `script/deploy.sh`, with

@@ -4,7 +4,7 @@
 pragma solidity ^0.8.22;
 
 import {Hashes} from "@openzeppelin-contracts-5.5.0/utils/cryptography/Hashes.sol";
-import {console} from "forge-std-1.9.6/src/console.sol";
+import {console} from "forge-std-1.17.0/src/console.sol";
 import {EmulatorConstants} from "step/src/EmulatorConstants.sol";
 
 import {IDataProvider} from "src/IDataProvider.sol";

@@ -3,8 +3,8 @@
 
 pragma solidity ^0.8.17;
 
-import {StdInvariant} from "forge-std-1.9.6/src/StdInvariant.sol";
-import {console2} from "forge-std-1.9.6/src/console2.sol";
+import {StdInvariant} from "forge-std-1.17.0/src/StdInvariant.sol";
+import {console2} from "forge-std-1.17.0/src/console2.sol";
 
 import {ITournament} from "src/ITournament.sol";
 import {Clock} from "src/tournament/libs/Clock.sol";
