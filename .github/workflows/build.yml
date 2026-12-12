@@ -33,8 +33,9 @@ jobs:
         run: just setup
 
       # The local gate, so the two cannot drift: formatting, license headers,
-      # Lua lint, the build tooling's own tests and every suite. The timeout
-      # turns a hung machine process into a failure.
+      # the tests' block-number reads, Lua lint, the build tooling's own tests
+      # and every suite. The timeout turns a hung machine process into a
+      # failure.
       - name: Check
         timeout-minutes: 60
         run: just check

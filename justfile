@@ -101,6 +101,10 @@ check-fmt:
 check-solidity-license:
     ./script/check-solidity-license.sh
 
+# check that no Solidity code under test/ reads block.number
+check-test-block-number:
+    ./script/check-test-block-number.sh
+
 # lint the emulator wrappers of the step suites and the geometry benchmark
 lint-lua:
     luacheck test/step script/measure_constants/measure.lua
@@ -112,8 +116,8 @@ test-build-tooling:
     ./script/tests/deploy.sh
 
 # CI runs these same recipes; if you are about to commit, run this.
-# the pre-commit gate: formatting, headers, lints, tooling tests, every suite
-check: check-fmt check-solidity-license lint-lua test-build-tooling test-all
+# the pre-commit gate: formatting, headers, the tests' block-number reads, lints, tooling tests, every suite
+check: check-fmt check-solidity-license check-test-block-number lint-lua test-build-tooling test-all
 
 # print wire-compatibility and deployment-impact fingerprints
 compatibility-hashes:
