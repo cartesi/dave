@@ -120,12 +120,22 @@ carry no backlog (reviews/README.md).
   digest catches today is a dependency edited by hand after the last
   install, and it is one more value to recompute when a dependency moves.
   (runbooks/prt-refund-gas-calibration.md, section 1)
-- Read the lints Foundry 1.10.1 runs on every build: 23 warnings, none
-  assessed. Under `src/` they name the bond payments and the factory call
-  in `Tournament.sol` (reentrancy), `require` inside loops, two casts and
-  three uninitialized locals; under `test/`, `block.number` read across
-  `vm.roll`. Excluding a lint in `foundry.toml` moves no byte; a comment
-  under `src/` moves addresses.
+- Give each of the ten lint warnings a whole-project build prints at
+  Foundry 1.10.1 its reason on the line (`forge-lint: disable-next-line`),
+  with the next change that moves PRT's addresses anyway: a comment under
+  `src/` moves them. A reason on the line keeps the lint watching new
+  code, where excluding the lint in `foundry.toml` would not. All ten are
+  in `src/`, read in 2026-12, none a defect: five reentrancy warnings in
+  `Tournament.sol` (the burn of `tryRecoveringBond`, the three events
+  emitted after a payment or after a child's creation, and the lock's own
+  release after `instantiateInner`), the casts of `Time.currentTime` and
+  `Commitment.getRoot`, and the three locals `_emitStandingChanged` leaves
+  at zero. The five rest on every state-changing function taking the
+  clone's lock (dispute-game.md, "Permissionless cleanup and access";
+  `_gatedCalls` in `test/accounting/RefundCallbacks.t.sol` lists those
+  functions by hand), and the zeros are the event's documented values
+  (`ITournament.sol`, `StandingChanged`). Why neither cast can truncate is
+  written nowhere yet: write it there.
 - Test isolation is off in `foundry.toml`, against Foundry's default.
   Turning it on means the leaf witnesses stop adding the intrinsic cost to
   their transaction estimate, and the complete-call line of the gas report
