@@ -790,7 +790,9 @@ contract AdapterCompositionTest is TournamentDriver {
     ) internal {
         for (uint256 k = chain.length; k > 1; --k) {
             uint64 closure = closureOf(chain[k - 1]);
-            if (closure > block.number) rollTo(closure);
+            if (closure > vm.getBlockNumber()) {
+                rollTo(closure);
+            }
             propagate(chain[k - 2], chain[k - 1], trees[k - 2]);
         }
         assertTrue(dangling(chain[0]).eq(trees[0].root()), "honest root");
@@ -851,7 +853,9 @@ contract AdapterCompositionTest is TournamentDriver {
         }
         for (uint256 k = levels; k > 1; --k) {
             uint64 closure = closureOf(chain[k - 1]);
-            if (closure > block.number) rollTo(closure);
+            if (closure > vm.getBlockNumber()) {
+                rollTo(closure);
+            }
             (Tree.Node l, Tree.Node r) =
                 honestTrees[k - 2].children(honestTrees[k - 2].height, 0);
             chain[k - 2].winInnerTournament(chain[k - 1], l, r);

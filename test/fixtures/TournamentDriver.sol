@@ -420,13 +420,18 @@ abstract contract TournamentDriver is Test {
         (, n,) = t.observedTopology();
     }
 
+    /// @dev The harness asks the cheatcode for the block number. The
+    /// compiler takes `block.number` for constant within a call and may
+    /// reuse one read across `vm.roll`.
     function rollTo(uint256 blockNumber) internal {
-        require(blockNumber >= block.number, "harness: time runs forward");
+        require(
+            blockNumber >= vm.getBlockNumber(), "harness: time runs forward"
+        );
         vm.roll(blockNumber);
     }
 
     function rollBy(uint256 blocks) internal {
-        vm.roll(block.number + blocks);
+        vm.roll(vm.getBlockNumber() + blocks);
     }
 
     function recordedChild(

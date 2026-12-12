@@ -159,7 +159,7 @@ contract CanonicalPathCensorshipTest is Test, ConfigurableCommitmentFixture {
             (Tree.Node l, Tree.Node r) = children(SYBIL_SHAPE, ROOT_H);
             root.winMatchByTimeout(rootId, l, r);
         }
-        vm.roll(_max(block.number, _closure(root)));
+        vm.roll(_max(vm.getBlockNumber(), _closure(root)));
         ITournament.TournamentStandingView memory s = root.tournamentStanding();
         assertEq(
             uint8(s.standing), uint8(ITournament.TournamentStanding.ROOT_WINNER)
@@ -174,14 +174,14 @@ contract CanonicalPathCensorshipTest is Test, ConfigurableCommitmentFixture {
         root = factory.instantiate(A, IDataProvider(address(0)));
         assertTrue(_join(root, SYBIL_SHAPE, SYBIL), "sybil root join");
 
-        vm.roll(block.number + delay);
+        vm.roll(vm.getBlockNumber() + delay);
         if (!_join(root, HONEST_SHAPE, HONEST)) return false;
         ++honestActions;
         rootId = Match.Id(node(SYBIL_SHAPE, ROOT_H), node(HONEST_SHAPE, ROOT_H));
         if (!_bisect(root, rootId, ROOT_H, delay)) return false;
 
         // Height 54 is even, so commitment two (honest) reveals last.
-        vm.roll(block.number + delay);
+        vm.roll(vm.getBlockNumber() + delay);
         (Tree.Node l, Tree.Node r) = children(HONEST_SHAPE, 1);
         vm.recordLogs();
         try root.sealInnerMatchAndCreateInnerTournament(
@@ -198,14 +198,14 @@ contract CanonicalPathCensorshipTest is Test, ConfigurableCommitmentFixture {
         child = _recordedChild(root, vm.getRecordedLogs());
 
         assertTrue(_join(child, SYBIL_SHAPE, SYBIL), "sybil child join");
-        vm.roll(block.number + build + delay);
+        vm.roll(vm.getBlockNumber() + build + delay);
         if (!_join(child, HONEST_SHAPE, HONEST)) return false;
         ++honestActions;
         childId =
             Match.Id(node(SYBIL_SHAPE, LEAF_H), node(HONEST_SHAPE, LEAF_H));
         if (!_bisect(child, childId, LEAF_H, delay)) return false;
 
-        vm.roll(block.number + delay);
+        vm.roll(vm.getBlockNumber() + delay);
         try child.sealLeafMatch(
             childId,
             l,
@@ -218,7 +218,7 @@ contract CanonicalPathCensorshipTest is Test, ConfigurableCommitmentFixture {
         }
         ++honestActions;
 
-        vm.roll(block.number + delay);
+        vm.roll(vm.getBlockNumber() + delay);
         (l, r) = children(HONEST_SHAPE, LEAF_H);
         try child.winLeafMatch(
             childId, l, r, abi.encode(Machine.Hash.unwrap(A))
@@ -228,7 +228,7 @@ contract CanonicalPathCensorshipTest is Test, ConfigurableCommitmentFixture {
         }
         ++honestActions;
 
-        vm.roll(_max(block.number, _closure(child)) + delay);
+        vm.roll(_max(vm.getBlockNumber(), _closure(child)) + delay);
         uint64 carried = child.innerResult().pausedAllowance.unwrapped();
         uint64 envelope = _max64(
             _allowance(root, rootId.commitmentOne),
@@ -263,7 +263,7 @@ contract CanonicalPathCensorshipTest is Test, ConfigurableCommitmentFixture {
     ) internal returns (bool) {
         for (uint64 h = height; h > 1; --h) {
             if ((height - h) % 2 == 1) {
-                vm.roll(block.number + delay);
+                vm.roll(vm.getBlockNumber() + delay);
                 if (!_advance(t, id, HONEST_SHAPE, h)) return false;
                 ++honestActions;
             } else {

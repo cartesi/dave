@@ -45,7 +45,7 @@ contract RootAllowanceReserveTest is TournamentDriver {
     {
         vm.roll(100);
         root = newRoot(singleLevelFactory(G, allowance));
-        uint256 start = block.number;
+        uint256 start = vm.getBlockNumber();
 
         sybil = seededTree(bytes32("sybil"), 3);
         honest = seededTree(bytes32("honest"), 3);
@@ -153,7 +153,7 @@ contract RootAllowanceReserveTest is TournamentDriver {
         uint64 allowance = T + 3 * G;
         vm.roll(100);
         InspectableTournament root = newRoot(twoLevelFactory(G, T, allowance));
-        uint256 start = block.number;
+        uint256 start = vm.getBlockNumber();
 
         Tree.Node[] memory honest = fineLeaves(1);
         Tree.Node[] memory sybil = fineLeaves(1, 10, 2);
