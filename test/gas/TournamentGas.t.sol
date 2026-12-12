@@ -793,7 +793,7 @@ abstract contract TournamentGasTest is Test, ConfigurableCommitmentFixture {
         );
         assertEq(
             Time.Instant.unwrap(standing.winnerExpiresAt),
-            block.number + Time.Duration.unwrap(survivorClock.allowance)
+            vm.getBlockNumber() + Time.Duration.unwrap(survivorClock.allowance)
         );
     }
 

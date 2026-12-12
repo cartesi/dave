@@ -274,7 +274,7 @@ contract TournamentLifecycleHandler is Test {
 
     function elapse(uint64 rawBlocks) external {
         uint64 delta = rawBlocks % 25 + 1;
-        vm.roll(block.number + delta);
+        vm.roll(vm.getBlockNumber() + delta);
     }
 
     //
@@ -743,7 +743,7 @@ contract TournamentLifecycleHandler is Test {
     }
 
     function assertTerminalResult() external view {
-        bool expectedClosed = block.number >= START_BLOCK + MAX_ALLOWANCE;
+        bool expectedClosed = vm.getBlockNumber() >= START_BLOCK + MAX_ALLOWANCE;
         bool expectedFinished = expectedClosed && _activeMatchCount == 0;
         assertEq(TOURNAMENT.isClosed(), expectedClosed);
         assertEq(TOURNAMENT.isFinished(), expectedFinished);
@@ -1207,8 +1207,8 @@ contract TournamentLifecycleHandler is Test {
     }
 
     function _current() private view returns (uint64) {
-        assert(block.number <= type(uint64).max);
-        return uint64(block.number);
+        assert(vm.getBlockNumber() <= type(uint64).max);
+        return uint64(vm.getBlockNumber());
     }
 }
 

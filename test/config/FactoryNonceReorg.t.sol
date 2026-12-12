@@ -77,7 +77,7 @@ contract FactoryNonceReorgTest is TournamentDriver {
     function testTraceReorgHandsCachedChildAddressToTwin() public {
         (SmallFullTree.Data memory hRoot, SmallFullTree.Data memory sRoot) =
             _readyToSeal();
-        uint256 sealBlock = block.number;
+        uint256 sealBlock = vm.getBlockNumber();
         uint256 snapshot = vm.snapshotState();
 
         // Block B: the seal. A client caches the child from its event.

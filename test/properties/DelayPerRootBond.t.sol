@@ -59,7 +59,7 @@ contract DelayPerRootBondTest is TournamentDriver {
         assertEq(allowanceOf(root, hR.root()), A); // refilled to full
         _assertWon(root);
         emit log_named_uint("undisputed settlement", START + A);
-        emit log_named_uint("one root bond settlement", block.number);
+        emit log_named_uint("one root bond settlement", vm.getBlockNumber());
     }
 
     // Two root Sybils, zero child bonds: the second waits dangling with a
@@ -92,7 +92,7 @@ contract DelayPerRootBondTest is TournamentDriver {
         rollBy(A - 1);
         advance(root, s2R, hR); // S2 spends its whole clock
         (InspectableTournament c2, uint256 seg2) = sealInner(root, s2R, hR);
-        assertEq(closureOf(c2), block.number + A);
+        assertEq(closureOf(c2), vm.getBlockNumber() + A);
         rollBy(T + G);
         join(c2, childTreeOf(honest, seg2), HONEST);
         rollTo(closureOf(c2) - 1);
@@ -100,8 +100,8 @@ contract DelayPerRootBondTest is TournamentDriver {
         rollTo(closureOf(c2));
         propagate(root, c2, hR);
         _assertWon(root);
-        assertEq(block.number, START + 4 * A - 2);
-        emit log_named_uint("two root bonds settlement", block.number);
+        assertEq(vm.getBlockNumber(), START + 4 * A - 2);
+        emit log_named_uint("two root bonds settlement", vm.getBlockNumber());
     }
 
     // A Sybil that joins G + 1 blocks before closure (clock G + 1) still
@@ -121,13 +121,15 @@ contract DelayPerRootBondTest is TournamentDriver {
         advance(root, hR, s1R); // honest at e = 0
         rollBy(G - 1);
         (InspectableTournament child, uint256 seg) = sealInner(root, hR, s1R); // sybil seals, e = G - 1
-        assertEq(closureOf(child), block.number + A);
+        assertEq(closureOf(child), vm.getBlockNumber() + A);
         rollBy(T + G);
         join(child, childTreeOf(honest, seg), HONEST);
         rollTo(closureOf(child));
         propagate(root, child, hR);
         _assertWon(root);
-        emit log_named_uint("late tiny-clock bond settlement", block.number);
+        emit log_named_uint(
+            "late tiny-clock bond settlement", vm.getBlockNumber()
+        );
     }
 
     // One root bond plus two leaf bonds in the honest child: the child's own
@@ -145,7 +147,6 @@ contract DelayPerRootBondTest is TournamentDriver {
         rollTo(START + A - 1);
         advance(root, s1R, hR);
         (InspectableTournament child, uint256 seg) = sealInner(root, s1R, hR);
-        uint64 t0 = uint64(block.number);
         uint64 e = A;
         SmallFullTree.Data memory hC = childTreeOf(honest, seg);
         // child Sybils in S1's class: same final state, distinct trees
@@ -154,11 +155,12 @@ contract DelayPerRootBondTest is TournamentDriver {
         SmallFullTree.Data memory saC = childTreeOf(sa, seg);
         SmallFullTree.Data memory sbC = childTreeOf(sb, seg);
         // sbC must end at S1's contested final state: rebuild with the same last leaf
-        join(child, saC, SYBIL); // dangling at t0, clock E
+        join(child, saC, SYBIL); // dangling, clock E
         rollBy(T + G);
+        uint64 paired = uint64(vm.getBlockNumber());
         join(child, hC, HONEST); // pairs: saC is one
         join(child, sbC, SYBIL_TWO); // dangling, clock E - T - G
-        rollTo(t0 + e - 1);
+        rollTo(paired + e - 1);
         advance(child, saC, hC);
         uint256 d = sealLeaf(child, saC, hC);
         prove(child, saC, hC, hC, d);
@@ -169,11 +171,11 @@ contract DelayPerRootBondTest is TournamentDriver {
         d = sealLeaf(child, sbC, hC);
         prove(child, sbC, hC, hC, d);
         assertEq(liveMatches(child), 0);
-        emit log_named_uint("child finished at", block.number);
+        emit log_named_uint("child finished at", vm.getBlockNumber());
         propagate(root, child, hR);
         _assertWon(root);
         emit log_named_uint(
-            "one root + two leaf bonds settlement", block.number
+            "one root + two leaf bonds settlement", vm.getBlockNumber()
         );
     }
 }

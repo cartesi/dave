@@ -165,7 +165,7 @@ contract HonestNodeObligationsTest is TournamentDriver {
         rollTo(closureOf(root) - 1);
         join(root, s, SYBIL);
         Clock.State memory c = clockOf(root, h.root());
-        assertEq(Time.Instant.unwrap(c.startInstant), block.number);
+        assertEq(Time.Instant.unwrap(c.startInstant), vm.getBlockNumber());
 
         rollTo(closureOf(root));
         ITournament.TournamentStandingView memory st = root.tournamentStanding();
@@ -193,17 +193,17 @@ contract HonestNodeObligationsTest is TournamentDriver {
         advanceToSeal(root, hRoot, sRoot);
         (InspectableTournament child, uint256 segment) =
             sealInner(root, hRoot, sRoot);
-        uint64 s0 = uint64(block.number);
         uint64 envelope =
             Time.Duration.unwrap(child.tournamentArguments().allowance);
         SmallFullTree.Data memory hChild = childTreeOf(honest, segment);
         SmallFullTree.Data memory sChild = childTreeOf(sybil, segment);
 
         rollBy(1);
+        uint64 preJoin = uint64(vm.getBlockNumber());
         join(child, hChild, THIRD);
         join(child, sChild, SYBIL);
         // The honest build takes T, then one inclusion below G.
-        rollTo(s0 + T + G - 1);
+        rollTo(preJoin + T + G - 1);
         _joinReverts(
             child, hChild, HONEST, ITournament.ClockAlreadyInitialized.selector
         );
@@ -238,7 +238,7 @@ contract HonestNodeObligationsTest is TournamentDriver {
         prove(child, sChild, hChild, hChild, d);
         uint64 carried = allowanceOf(child, hChild.root());
         uint64 closure = closureOf(child);
-        assertLt(block.number, closure, "won before closure");
+        assertLt(vm.getBlockNumber(), closure, "won before closure");
 
         rollTo(closure + carried - 1);
         ITournament.InnerResultView memory r = child.innerResult();

@@ -135,7 +135,7 @@ contract DeploymentChainBudgetsTest is Test {
         // Wall time alone moves nothing: two weeks later, one block later,
         // the root still accepts joins.
         vm.warp(t0 + 2 weeks);
-        vm.roll(block.number + 1);
+        vm.roll(vm.getBlockNumber() + 1);
         assertTrue(root.tournamentStanding().acceptsJoins);
 
         // At 6 s slots the window closes after the same block count, in half

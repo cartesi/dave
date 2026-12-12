@@ -150,14 +150,14 @@ contract TerminalRecoveryTest is TournamentDriver {
             d.child.tournamentStanding();
         emit log_named_uint("standing", uint8(s.standing));
         emit log_named_uint("expiresAt", Time_unwrapI(s.winnerExpiresAt));
-        emit log_named_uint("now", block.number);
+        emit log_named_uint("now", vm.getBlockNumber());
         rollTo(uint256(Time_unwrapI(s.winnerExpiresAt)));
         eliminateChild(d.root, d.child);
         assertEq(liveMatches(d.root), 0);
         uint256 hb = HONEST.balance;
         assertTrue(d.child.tryRecoveringBond());
         assertGe(HONEST.balance - hb, d.child.bondValue());
-        if (closureOf(d.root) > block.number) {
+        if (closureOf(d.root) > vm.getBlockNumber()) {
             rollTo(closureOf(d.root));
         }
         vm.expectRevert(ITournament.NoWinner.selector);

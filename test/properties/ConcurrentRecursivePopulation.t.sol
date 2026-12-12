@@ -167,7 +167,7 @@ contract ConcurrentRecursivePopulationTest is Test {
         Match.Id memory finalMatch = Match.Id(parentRoots[0], parentRoots[2]);
         _assertParentPopulationTwo(finalMatch);
 
-        vm.roll(block.number + MAX_ALLOWANCE);
+        vm.roll(vm.getBlockNumber() + MAX_ALLOWANCE);
         SmallFullTree.Data memory winner =
             SmallTwoLevelClaims.rootTree(SmallTwoLevelClaims.CLAIM_THREE);
         _winSecondAtDeadline(parent, finalMatch, winner);
@@ -270,9 +270,11 @@ contract ConcurrentRecursivePopulationTest is Test {
         Tree.Node[4] storage roots
     ) private view {
         Match.Id memory survivorMatch = Match.Id(roots[1], roots[3]);
-        _assertTopology(tournament, Tree.ZERO_NODE, 1, 2, block.number);
+        _assertTopology(tournament, Tree.ZERO_NODE, 1, 2, vm.getBlockNumber());
         assertTrue(tournament.getMatch(survivorMatch.hashFromId()).exists());
-        _assertClock(tournament, roots[1], true, MAX_ALLOWANCE, block.number);
+        _assertClock(
+            tournament, roots[1], true, MAX_ALLOWANCE, vm.getBlockNumber()
+        );
         _assertClock(tournament, roots[3], false, MAX_ALLOWANCE, 0);
         _assertCounters(tournament, 4, 3, 0, 2, 0);
         assertTrue(tournament.isClosed());
@@ -284,7 +286,9 @@ contract ConcurrentRecursivePopulationTest is Test {
         Tree.Node expectedParentWinner,
         Tree.Node expectedChildWinner
     ) private view {
-        _assertTopology(tournament, expectedChildWinner, 0, 1, block.number);
+        _assertTopology(
+            tournament, expectedChildWinner, 0, 1, vm.getBlockNumber()
+        );
         _assertClock(tournament, expectedChildWinner, false, MAX_ALLOWANCE, 0);
         _assertCounters(tournament, 4, 3, 0, 3, 0);
         assertTrue(tournament.isClosed());
@@ -293,7 +297,7 @@ contract ConcurrentRecursivePopulationTest is Test {
 
         (bool timeKnown, Time.Instant finishedAt) = tournament.timeFinished();
         assertTrue(timeKnown);
-        assertEq(Time.Instant.unwrap(finishedAt), block.number);
+        assertEq(Time.Instant.unwrap(finishedAt), vm.getBlockNumber());
 
         (
             bool finished,
@@ -309,7 +313,7 @@ contract ConcurrentRecursivePopulationTest is Test {
     }
 
     function _assertParentPopulationThree() private view {
-        _assertTopology(parent, parentRoots[0], 1, 3, block.number);
+        _assertTopology(parent, parentRoots[0], 1, 3, vm.getBlockNumber());
         assertFalse(parent.getMatch(parentMatchOne.hashFromId()).exists());
         _assertSealedMatch(parentMatchTwo);
         _assertClock(parent, parentRoots[0], false, MAX_ALLOWANCE, 0);
@@ -352,10 +356,12 @@ contract ConcurrentRecursivePopulationTest is Test {
         private
         view
     {
-        _assertTopology(parent, Tree.ZERO_NODE, 1, 2, block.number);
+        _assertTopology(parent, Tree.ZERO_NODE, 1, 2, vm.getBlockNumber());
         assertFalse(parent.getMatch(parentMatchTwo.hashFromId()).exists());
         assertTrue(parent.getMatch(finalMatch.hashFromId()).exists());
-        _assertClock(parent, parentRoots[0], true, MAX_ALLOWANCE, block.number);
+        _assertClock(
+            parent, parentRoots[0], true, MAX_ALLOWANCE, vm.getBlockNumber()
+        );
         _assertClock(parent, parentRoots[2], false, MAX_ALLOWANCE, 0);
         _assertClearedOrigin(childOne);
         _assertClearedOrigin(childTwo);
@@ -372,7 +378,7 @@ contract ConcurrentRecursivePopulationTest is Test {
         Match.Id memory finalMatch
     ) private view {
         assertFalse(parent.getMatch(finalMatch.hashFromId()).exists());
-        _assertTopology(parent, winner.root(), 0, 1, block.number);
+        _assertTopology(parent, winner.root(), 0, 1, vm.getBlockNumber());
         _assertClock(parent, winner.root(), false, MAX_ALLOWANCE, 0);
         assertTrue(parent.isClosed());
         assertTrue(parent.isFinished());
@@ -380,7 +386,7 @@ contract ConcurrentRecursivePopulationTest is Test {
 
         (bool timeKnown, Time.Instant finishedAt) = parent.timeFinished();
         assertTrue(timeKnown);
-        assertEq(Time.Instant.unwrap(finishedAt), block.number);
+        assertEq(Time.Instant.unwrap(finishedAt), vm.getBlockNumber());
 
         (bool finished, Tree.Node result, Machine.Hash finalState) =
             parent.arbitrationResult();
@@ -519,7 +525,7 @@ contract ConcurrentRecursivePopulationTest is Test {
             SmallTwoLevelClaims.childTreeVariant(claim, CONTESTED_SEGMENT, 1)
         );
         assertFalse(tournament.getMatch(firstMatch.hashFromId()).exists());
-        _assertTopology(tournament, roots[1], 1, 3, block.number);
+        _assertTopology(tournament, roots[1], 1, 3, vm.getBlockNumber());
         _assertClock(tournament, roots[1], false, MAX_ALLOWANCE, 0);
         _assertClock(tournament, roots[2], true, MAX_ALLOWANCE, START_BLOCK);
         _assertCounters(tournament, 4, 2, 0, 1, 0);
@@ -552,7 +558,7 @@ contract ConcurrentRecursivePopulationTest is Test {
         Match.Id memory matchId,
         SmallFullTree.Data memory winner
     ) private {
-        Time.Instant current = Time.Instant.wrap(uint64(block.number));
+        Time.Instant current = Time.Instant.wrap(uint64(vm.getBlockNumber()));
         (Clock.State memory clockOne,) =
             tournament.getCommitment(matchId.commitmentOne);
         (Clock.State memory clockTwo,) =

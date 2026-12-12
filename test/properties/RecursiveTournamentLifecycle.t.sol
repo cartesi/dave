@@ -186,7 +186,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
             assertEq(childStanding.matchCount, 0);
             assertTrue(childStanding.dangling.isZero());
             assertTrue(childStanding.parentCommitment.isZero());
-            assertEq(childStanding.resultAt, block.number);
+            assertEq(childStanding.resultAt, vm.getBlockNumber());
             assertEq(childStanding.winnerExpiresAt, 0);
             _probe(child, childStanding);
         }
@@ -391,7 +391,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         (Clock.State memory preSeal,) = parent.getCommitment(parentOne);
 
         _winChildAloneAfter(late, CONTESTED_SEGMENT);
-        vm.roll(block.number + propagationDelay);
+        vm.roll(vm.getBlockNumber() + propagationDelay);
         _propagateChildWinner(
             SmallTwoLevelClaims.CLAIM_ONE,
             Time.Duration.unwrap(preSeal.allowance)
@@ -456,14 +456,14 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         _sealParent();
 
         _winChildAloneAfter(late, CONTESTED_SEGMENT);
-        vm.roll(block.number + propagationDelay);
+        vm.roll(vm.getBlockNumber() + propagationDelay);
         Match.Id memory secondParentMatch =
             _propagateChildWinner(SmallTwoLevelClaims.CLAIM_ONE, MAX_ALLOWANCE);
 
-        vm.roll(block.number + opponentDelay);
+        vm.roll(vm.getBlockNumber() + opponentDelay);
         child = _sealSecondParentMatchAtOpponentPace(secondParentMatch);
         _winChildAloneAfter(late, 0);
-        vm.roll(block.number + propagationDelay);
+        vm.roll(vm.getBlockNumber() + propagationDelay);
 
         SmallFullTree.Data memory winner =
             _parentTree(SmallTwoLevelClaims.CLAIM_ONE);
@@ -517,20 +517,20 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
             Time.Duration
                 .unwrap(
                     clockOne.remainingAt(
-                        Time.Instant.wrap(uint64(block.number))
+                        Time.Instant.wrap(uint64(vm.getBlockNumber()))
                     )
                 ),
             joinLate - resolveLate
         );
         assertTrue(
-            clockTwo.remainingAt(Time.Instant.wrap(uint64(block.number)))
+            clockTwo.remainingAt(Time.Instant.wrap(uint64(vm.getBlockNumber())))
                 .isZero()
         );
         assertEq(
             Time.Duration
                 .unwrap(
                     clockTwo.overdueByAt(
-                        Time.Instant.wrap(uint64(block.number))
+                        Time.Instant.wrap(uint64(vm.getBlockNumber()))
                     )
                 ),
             resolveLate
@@ -543,8 +543,8 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         // The sealed leaf's survivor is running: the win charges its elapsed
         // time beyond one response budget.
         assertTrue(clockOne.isRunning());
-        uint64 cost =
-            uint64(block.number) - Time.Instant.unwrap(clockOne.startInstant);
+        uint64 cost = uint64(vm.getBlockNumber())
+            - Time.Instant.unwrap(clockOne.startInstant);
         uint64 carried = Time.Duration.unwrap(clockOne.allowance)
             - (cost > RESPONSE_BUDGET ? cost - RESPONSE_BUDGET : 0);
         child.winMatchByTimeout(childMatch, left, right);
@@ -553,7 +553,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         assertFalse(child.canBeEliminated());
         (bool timeKnown, Time.Instant finishedAt) = child.timeFinished();
         assertTrue(timeKnown);
-        assertEq(Time.Instant.unwrap(finishedAt), block.number);
+        assertEq(Time.Instant.unwrap(finishedAt), vm.getBlockNumber());
         _assertInnerWinner(SmallTwoLevelClaims.CLAIM_ONE, winningChild, carried);
 
         uint64 returned = _refilled(carried, MAX_ALLOWANCE);
@@ -1298,7 +1298,9 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         assertEq(
             Time.Duration.unwrap(selectedClock.allowance), expectedAllowance
         );
-        assertEq(Time.Instant.unwrap(danglingClock.startInstant), block.number);
+        assertEq(
+            Time.Instant.unwrap(danglingClock.startInstant), vm.getBlockNumber()
+        );
         _assertRepairEvents(
             logs, finalMatch, left, danglingClock, expectedAllowance
         );
@@ -1307,7 +1309,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
             parent.observedTopology();
         assertTrue(dangling.isZero());
         assertEq(matches, 1);
-        assertEq(Time.Instant.unwrap(lastDeleted), block.number);
+        assertEq(Time.Instant.unwrap(lastDeleted), vm.getBlockNumber());
         assertEq(parent.getMatchCreatedCount(), 2);
         assertEq(parent.getMatchAdvancedCount(), 1);
         assertEq(parent.getMatchDeletedCount(), 1);
@@ -1373,7 +1375,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         (Tree.Node left, Tree.Node right) = _parentTree(winnerClaim)
             .children(SmallTwoLevelGeometry.ROOT_HEIGHT, 0);
         uint256 snapshot = vm.snapshotState();
-        if (resultAt > block.number) {
+        if (resultAt > vm.getBlockNumber()) {
             vm.roll(resultAt - 1);
             assertFalse(_tryWinInner(left, right), "win before resultAt");
             assertFalse(_tryEliminateInner(), "elimination before resultAt");
@@ -1431,12 +1433,12 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
             parent.observedTopology();
         _assertNodeEq(dangling, winner.root());
         assertEq(matches, 0);
-        assertEq(Time.Instant.unwrap(lastDeleted), block.number);
+        assertEq(Time.Instant.unwrap(lastDeleted), vm.getBlockNumber());
         assertEq(parent.getMatchCreatedCount(), 2);
         assertEq(parent.getMatchDeletedCount(), 2);
         (bool timeKnown, Time.Instant finishedAt) = parent.timeFinished();
         assertTrue(timeKnown);
-        assertEq(Time.Instant.unwrap(finishedAt), block.number);
+        assertEq(Time.Instant.unwrap(finishedAt), vm.getBlockNumber());
 
         (bool finished, Tree.Node result, Machine.Hash finalState) =
             parent.arbitrationResult();
@@ -1466,7 +1468,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
             parent.observedTopology();
         _assertNodeEq(dangling, parentDangling);
         assertEq(matches, 0);
-        assertEq(Time.Instant.unwrap(lastDeleted), block.number);
+        assertEq(Time.Instant.unwrap(lastDeleted), vm.getBlockNumber());
         assertTrue(parent.isClosed());
         assertTrue(parent.isFinished());
         assertEq(parent.getMatchCreatedCount(), 1);
@@ -1476,7 +1478,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
         _assertClearedOrigin();
         (bool timeKnown, Time.Instant finishedAt) = parent.timeFinished();
         assertTrue(timeKnown);
-        assertEq(Time.Instant.unwrap(finishedAt), block.number);
+        assertEq(Time.Instant.unwrap(finishedAt), vm.getBlockNumber());
         assertEq(parent.observedClaimer(parentOne), address(0));
         assertEq(parent.observedClaimer(parentTwo), address(0));
         assertEq(parent.observedClaimer(parentDangling), CLAIMER_DANGLING);
@@ -1505,7 +1507,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
             parent.observedTopology();
         _assertNodeEq(dangling, parentOne);
         assertEq(matches, 0);
-        assertEq(Time.Instant.unwrap(lastDeleted), block.number);
+        assertEq(Time.Instant.unwrap(lastDeleted), vm.getBlockNumber());
         assertTrue(parent.isClosed());
         assertTrue(parent.isFinished());
         assertEq(parent.getCommitmentJoinedCount(), 3);
@@ -1516,7 +1518,7 @@ contract RecursiveTournamentLifecycleTest is StandingProbe {
 
         (bool timeKnown, Time.Instant finishedAt) = parent.timeFinished();
         assertTrue(timeKnown);
-        assertEq(Time.Instant.unwrap(finishedAt), block.number);
+        assertEq(Time.Instant.unwrap(finishedAt), vm.getBlockNumber());
         (bool finished, Tree.Node result, Machine.Hash finalState) =
             parent.arbitrationResult();
         assertTrue(finished);
