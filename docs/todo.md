@@ -130,9 +130,6 @@ carry no backlog (reviews/README.md).
   Turning it on means the leaf witnesses stop adding the intrinsic cost to
   their transaction estimate, and the complete-call line of the gas report
   changes meaning. (runbooks/prt-refund-gas-calibration.md, section 1)
-- `vm.lastCallGas()` (`test/accounting/RefundFormula.t.sol`) is deprecated
-  at Foundry 1.10.1 for `lastFrameGas`, which forge-std 1.9.6 does not
-  declare. It moves with a forge-std bump.
 
 ## Decisions
 

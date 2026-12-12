@@ -407,7 +407,9 @@ contract RefundFormulaTest is Test {
                 )
             );
         assertTrue(success);
-        Vm.Gas memory callGas = vm.lastCallGas();
+        // The last frame is the call above: nothing is created between it
+        // and this read, and `lastFrameGas` records creations too.
+        Vm.Gas memory callGas = vm.lastFrameGas();
         observed.reportedGasRefund = int256(callGas.gasRefunded);
 
         (observed.value, observed.success) =
